@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f8f7f4" />
+    <title>MSR AROMA | Command Centre</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand-row">
+          <a class="brand" href="#dashboard" aria-label="MSR Aroma home">
+            <span class="brand-mark">M</span>
+            <span><strong>MSR</strong><em>AROMA</em></span>
+          </a>
+          <button class="icon-button close-menu" id="closeMenu" aria-label="Close menu">×</button>
+        </div>
+
+        <nav class="nav" aria-label="Primary navigation">
+          <p class="nav-label">Workspace</p>
+          <a class="nav-item active" href="#dashboard" data-view="dashboard"><i data-icon="grid"></i><span>Overview</span></a>
+          <a class="nav-item" href="#sales" data-view="sales"><i data-icon="receipt"></i><span>Sales & Billing</span><b>24</b></a>
+          <a class="nav-item" href="#distribution" data-view="distribution"><i data-icon="network"></i><span>Distribution</span></a>
+          <a class="nav-item" href="#inventory" data-view="inventory"><i data-icon="boxes"></i><span>Inventory</span><b class="attention">3</b></a>
+          <a class="nav-item" href="#production" data-view="production"><i data-icon="factory"></i><span>Production</span></a>
+
+          <p class="nav-label finance-label">Finance</p>
+          <a class="nav-item" href="#collections" data-view="collections"><i data-icon="wallet"></i><span>Collections</span></a>
+          <a class="nav-item" href="#accounts" data-view="accounts"><i data-icon="landmark"></i><span>Accounts & GST</span></a>
+          <a class="nav-item" href="#purchases" data-view="purchases"><i data-icon="bag"></i><span>Purchases</span></a>
+          <a class="nav-item" href="#expenses" data-view="expenses"><i data-icon="chart"></i><span>Expenses</span></a>
+
+          <p class="nav-label finance-label">Operations</p>
+          <a class="nav-item" href="#team" data-view="team"><i data-icon="users"></i><span>People & Targets</span></a>
+          <a class="nav-item" href="#warehouse" data-view="warehouse"><i data-icon="warehouse"></i><span>Warehouses</span></a>
+          <a class="nav-item" href="#reports" data-view="reports"><i data-icon="file"></i><span>Reports</span></a>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <button class="support-card" id="helpButton">
+            <span class="support-icon"><i data-icon="sparkle"></i></span>
+            <span><strong>Need a hand?</strong><small>Open support centre</small></span>
+            <i data-icon="chevron-right"></i>
+          </button>
+          <button class="profile-mini" id="profileButton">
+            <span class="avatar avatar-saffron">AS</span>
+            <span><strong>Arjun Singh</strong><small>Founder · Super Admin</small></span>
+            <i data-icon="more"></i>
+          </button>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <button class="icon-button menu-button" id="menuButton" aria-label="Open menu"><i data-icon="menu"></i></button>
+          <div class="crumbs" id="crumbs"><span>MSR Aroma</span><i data-icon="chevron-right"></i><strong>Overview</strong></div>
+          <div class="top-actions">
+            <button class="search-trigger" id="searchButton"><i data-icon="search"></i><span>Search anything</span><kbd>⌘ K</kbd></button>
+            <button class="icon-button notification-button" id="notificationButton" aria-label="Notifications"><i data-icon="bell"></i><b></b></button>
+            <button class="period-button" id="periodButton">Dec 2026 <i data-icon="chevron-down"></i></button>
+          </div>
+        </header>
+
+        <div class="page" id="page">
+          <section class="page-intro">
+            <div>
+              <p class="eyebrow">MONDAY, 22 DECEMBER 2026</p>
+              <h1>Good morning, <em>Arjun.</em></h1>
+              <p class="subhead">Here is how MSR Aroma is moving today.</p>
+            </div>
+            <div class="intro-actions">
+              <button class="button button-ghost" id="exportButton"><i data-icon="download"></i> Export report</button>
+              <button class="button button-dark" id="quickAdd"><i data-icon="plus"></i> Create new</button>
+            </div>
+          </section>
+
+          <section class="hero-grid">
+            <article class="revenue-card">
+              <div class="revenue-head">
+                <div><p class="card-kicker">NET SALES · DECEMBER</p><h2>₹ 38.46 <span>L</span></h2></div>
+                <button class="metric-menu" aria-label="Metric options"><i data-icon="more"></i></button>
+              </div>
+              <div class="revenue-chart-wrap">
+                <div class="chart-y-labels"><span>₹12L</span><span>₹8L</span><span>₹4L</span><span>₹0</span></div>
+                <svg class="revenue-chart" viewBox="0 0 640 178" preserveAspectRatio="none" aria-label="Monthly net sales chart" role="img">
+                  <defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0%" stop-color="#ec7d31" stop-opacity=".24"/><stop offset="100%" stop-color="#ec7d31" stop-opacity="0"/></linearGradient></defs>
+                  <g class="chart-lines"><line x1="0" y1="19" x2="640" y2="19"/><line x1="0" y1="69" x2="640" y2="69"/><line x1="0" y1="119" x2="640" y2="119"/><line x1="0" y1="169" x2="640" y2="169"/></g>
+                  <path class="chart-area" d="M0 128 C20 117, 26 138, 50 120 S88 102, 105 111 S140 98, 159 101 S200 83, 219 91 S248 65, 274 82 S309 111, 330 94 S363 97, 384 70 S421 80, 439 65 S473 80, 493 53 S532 53, 548 62 S577 38, 600 49 S620 42, 640 28 L640 169 L0 169 Z"/>
+                  <path class="chart-line" d="M0 128 C20 117, 26 138, 50 120 S88 102, 105 111 S140 98, 159 101 S200 83, 219 91 S248 65, 274 82 S309 111, 330 94 S363 97, 384 70 S421 80, 439 65 S473 80, 493 53 S532 53, 548 62 S577 38, 600 49 S620 42, 640 28"/>
+                  <circle cx="600" cy="49" r="5" class="chart-dot"/>
+                  <g class="chart-tooltip"><rect x="540" y="0" width="82" height="29" rx="5"/><text x="581" y="19" text-anchor="middle">₹ 3.8L</text></g>
+                </svg>
+                <div class="chart-x-labels"><span>1 DEC</span><span>8 DEC</span><span>15 DEC</span><span>22 DEC</span><span>31 DEC</span></div>
+              </div>
+              <div class="revenue-footer"><span class="trend"><i data-icon="trending-up"></i> 18.4%</span><span>vs. ₹32.48L last month</span><a href="#sales" data-view="sales">View sales <i data-icon="arrow-up-right"></i></a></div>
+            </article>
+
+            <article class="collection-card">
+              <div class="collection-head"><p class="card-kicker">COLLECTION RATE</p><button class="metric-menu" aria-label="Collection options"><i data-icon="more"></i></button></div>
+              <div class="ring-stat"><svg viewBox="0 0 120 120"><circle class="ring-base" cx="60" cy="60" r="48"/><circle class="ring-value" cx="60" cy="60" r="48"/></svg><div><strong>84<span>%</span></strong><small>of target</small></div></div>
+              <div class="collection-bottom"><span><strong>₹ 12.64L</strong><small>Received this month</small></span><span><strong>₹ 15.00L</strong><small>Monthly target</small></span></div>
+            </article>
+
+            <article class="metric-card metric-amber"><div class="metric-top"><span class="metric-icon"><i data-icon="wallet"></i></span><span class="change positive">+ 6.8%</span></div><p>Receivables due</p><h3>₹ 19.24L</h3><small>Across 82 customer accounts</small><a href="#collections" data-view="collections">Review outstanding <i data-icon="arrow-right"></i></a></article>
+            <article class="metric-card metric-cream"><div class="metric-top"><span class="metric-icon"><i data-icon="boxes"></i></span><span class="status-dot">LIVE</span></div><p>Stock value</p><h3>₹ 27.86L</h3><small>Raw material + finished goods</small><a href="#inventory" data-view="inventory">Explore inventory <i data-icon="arrow-right"></i></a></article>
+          </section>
+
+          <section class="dashboard-grid">
+            <article class="panel performance-panel">
+              <div class="panel-head"><div><p class="card-kicker">PERFORMANCE</p><h2>Sales by channel</h2></div><button class="select-mini">This month <i data-icon="chevron-down"></i></button></div>
+              <div class="channel-list">
+                <div class="channel-row"><span class="channel-index orange">01</span><div class="channel-name"><strong>Distributor network</strong><small>36 active partners</small></div><div class="bar-track"><i style="width: 86%"></i></div><strong class="channel-value">₹ 23.8L</strong><span class="channel-up">+21%</span></div>
+                <div class="channel-row"><span class="channel-index red">02</span><div class="channel-name"><strong>Super stockists</strong><small>8 active partners</small></div><div class="bar-track"><i style="width: 68%"></i></div><strong class="channel-value">₹ 9.4L</strong><span class="channel-up">+12%</span></div>
+                <div class="channel-row"><span class="channel-index yellow">03</span><div class="channel-name"><strong>Direct retail</strong><small>126 active outlets</small></div><div class="bar-track"><i style="width: 44%"></i></div><strong class="channel-value">₹ 5.2L</strong><span class="channel-up">+8%</span></div>
+              </div>
+              <a class="panel-link" href="#distribution" data-view="distribution">View network performance <i data-icon="arrow-right"></i></a>
+            </article>
+
+            <article class="panel approvals-panel">
+              <div class="panel-head"><div><p class="card-kicker">ACTION REQUIRED</p><h2>Pending approvals <span>8</span></h2></div><button class="icon-button subtle" id="approvalFilter" aria-label="Filter approvals"><i data-icon="filter"></i></button></div>
+              <div class="approval-list">
+                <div class="approval-row"><span class="approval-icon bill"><i data-icon="receipt"></i></span><div><strong>Sales invoice · INV-2648</strong><small>By Priya K. · ₹48,720</small></div><button class="approve-small">Review</button></div>
+                <div class="approval-row"><span class="approval-icon collection"><i data-icon="wallet"></i></span><div><strong>Collection · CL-809</strong><small>By Mukesh P. · ₹18,500</small></div><button class="approve-small">Review</button></div>
+                <div class="approval-row"><span class="approval-icon stock"><i data-icon="boxes"></i></span><div><strong>Stock adjustment · SA-91</strong><small>Warehouse 02 · 24 units</small></div><button class="approve-small">Review</button></div>
+              </div>
+              <a class="panel-link" href="#approvals" data-view="approvals">See all 8 approvals <i data-icon="arrow-right"></i></a>
+            </article>
+
+            <article class="panel activity-panel">
+              <div class="panel-head"><div><p class="card-kicker">TODAY’S PULSE</p><h2>Live activity</h2></div><span class="live-pill"><i></i> LIVE</span></div>
+              <div class="activity-list">
+                <div class="activity-row"><span class="activity-avatar purple">RK</span><p><strong>Ramesh Kumar</strong> created an order<br><span>SO-1058 · Distributor channel</span></p><time>12m</time></div>
+                <div class="activity-row"><span class="activity-avatar green">SP</span><p><strong>Shivam Products</strong> paid ₹86,420<br><span>UTR verified · Bank collection</span></p><time>38m</time></div>
+                <div class="activity-row"><span class="activity-avatar saffron">PB</span><p><strong>Production batch PB-224</strong> completed<br><span>Garam Masala · 480 kg output</span></p><time>1h</time></div>
+                <div class="activity-row"><span class="activity-avatar blue">AN</span><p><strong>Ananya Nair</strong> uploaded expense<br><span>Transport · ₹5,640 · Awaiting approval</span></p><time>2h</time></div>
+              </div>
+              <button class="text-button" id="activityButton">View activity log <i data-icon="arrow-right"></i></button>
+            </article>
+          </section>
+
+          <section class="bottom-grid">
+            <article class="panel table-panel">
+              <div class="panel-head"><div><p class="card-kicker">SALES</p><h2>Recent invoices</h2></div><a class="plain-link" href="#sales" data-view="sales">View all <i data-icon="arrow-up-right"></i></a></div>
+              <div class="table-scroll"><table><thead><tr><th>INVOICE</th><th>CUSTOMER</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody>
+                <tr><td><strong>INV-2651</strong><small>Today, 10:42 AM</small></td><td><span class="customer-icon pi">P</span>Prakash Enterprises</td><td><strong>₹ 84,260</strong></td><td><span class="tag tag-green">Paid</span></td></tr>
+                <tr><td><strong>INV-2650</strong><small>Today, 09:18 AM</small></td><td><span class="customer-icon ag">A</span>Agarwal Distributors</td><td><strong>₹ 62,940</strong></td><td><span class="tag tag-amber">Due 14 Jan</span></td></tr>
+                <tr><td><strong>INV-2649</strong><small>Yesterday, 05:32 PM</small></td><td><span class="customer-icon sm">S</span>Shree Mahavir Stores</td><td><strong>₹ 28,300</strong></td><td><span class="tag tag-green">Paid</span></td></tr>
+              </tbody></table></div>
+            </article>
+            <article class="gst-card"><div class="gst-top"><span class="gst-icon"><i data-icon="landmark"></i></span><span class="tag tag-dark">GST CENTRE</span></div><p class="card-kicker">DECEMBER 2026</p><h2>GSTR-3B review</h2><p>Your books are reconciled up to 20 Dec. There are <strong>4 invoices</strong> that need attention before filing.</p><div class="gst-progress"><span><i></i></span><small>82% reconciled</small></div><button class="button button-light" id="gstButton">Open GST centre <i data-icon="arrow-right"></i></button></article>
+          </section>
+        </div>
+      </main>
+    </div>
+
+    <div class="overlay" id="overlay"></div>
+    <div class="modal" id="modal" aria-hidden="true"><div class="modal-card"><button class="modal-close" id="modalClose" aria-label="Close">×</button><div id="modalContent"></div></div></div>
+    <div class="toast" id="toast"><i data-icon="check"></i><span id="toastText">Done</span></div>
+    <script src="app.js"></script>
+  </body>
+</html>
