@@ -10,9 +10,8 @@ import { DEMO_ACCOUNTS, EMPLOYEE_SIDEBAR_ITEMS } from '@/constants/roles';
 import {
   BASE_PRODUCT_SALES,
   BASE_RECENT_TRANSACTIONS,
-  FILTER_OPTIONS,
 } from '@/data/mock-dashboard-data';
-import { ASSIGNED_DEALERS } from '@/data/mock-employee-data';
+import { getAuthorizedDealersForUser } from '@/services/dealer.service';
 import { useErpStore } from '@/store/use-erp-store';
 import { formatINR } from '@/lib/formatters';
 import { QuickCreateKind } from '@/components/forms/quick-create-dialog';
@@ -26,6 +25,7 @@ export function CommandPalette({
   const open = useErpStore((s) => s.commandOpen);
   const setOpen = useErpStore((s) => s.setCommandOpen);
   const currentUser = useErpStore((s) => s.currentUser);
+  const dealersList = useErpStore((s) => s.dealers);
   const approvalRequests = useErpStore((s) => s.approvalRequests);
   const employeeDraftsByAccount = useErpStore((s) => s.employeeDraftsByAccount);
   const [query, setQuery] = React.useState('');
@@ -87,17 +87,16 @@ export function CommandPalette({
 
   const dealers = React.useMemo(() => {
     if (!q) return [];
-    if (isEmployee) {
-      return ASSIGNED_DEALERS.filter(
-        (d) => d.employeeAccountId === activeUser.id && d.name.toLowerCase().includes(q)
+    const authorized = getAuthorizedDealersForUser(dealersList, currentUser);
+    return authorized
+      .filter(
+        (d) =>
+          d.businessName.toLowerCase().includes(q) ||
+          d.dealerCode.toLowerCase().includes(q) ||
+          d.city.toLowerCase().includes(q)
       )
-        .map((d) => d.name)
-        .slice(0, 4);
-    }
-    return FILTER_OPTIONS.dealers
-      .filter((d) => d !== 'All Dealers' && d.toLowerCase().includes(q))
-      .slice(0, 4);
-  }, [activeUser.id, isEmployee, q]);
+      .slice(0, 5);
+  }, [currentUser, dealersList, q]);
 
   const transactions = React.useMemo(() => {
     if (!q) return [];
@@ -296,12 +295,15 @@ export function CommandPalette({
               <div className="space-y-0.5">
                 {dealers.map((d) => (
                   <button
-                    key={d}
+                    key={d.id}
                     type="button"
-                    onClick={() => navigate(isEmployee ? '/employee/profile' : '/dealers')}
+                    onClick={() => navigate(`/dealers/${d.id}`)}
                     className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left hover:bg-secondary"
                   >
-                    <span className="font-medium">{d}</span>
+                    <span>
+                      <strong className="font-mono text-primary">{d.dealerCode}</strong> · {d.businessName}{' '}
+                      <span className="text-[10px] text-muted-foreground">({d.city})</span>
+                    </span>
                     <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                   </button>
                 ))}

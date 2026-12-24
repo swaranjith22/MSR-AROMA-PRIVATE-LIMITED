@@ -12,10 +12,19 @@ import {
   INITIAL_APPROVAL_REQUESTS,
 } from '@/data/mock-approvals-data';
 import {
+  INITIAL_DEALERS,
+  INITIAL_DEALER_ACTIVITIES,
+  INITIAL_DEALER_TRANSACTIONS,
+} from '@/data/mock-dealers-data';
+import {
   INITIAL_NOTIFICATIONS,
   INITIAL_PENDING_APPROVALS,
 } from '@/data/mock-dashboard-data';
 import { toPaise, calculateInvoiceLinePaise, formatPaiseINR } from '@/lib/money';
+import {
+  generateNextDealerCode,
+  wouldCreateCircularHierarchy,
+} from '@/services/dealer.service';
 import { buildInitialEmployeeDraftsMap } from '@/services/employee.service';
 import {
   ApprovalPolicyRule,
@@ -23,6 +32,11 @@ import {
   ApprovalTimelineEventRecord,
   RejectionReasonCategory,
 } from '@/types/approvals';
+import {
+  DealerActivityLog,
+  DealerLedgerSourceTxn,
+  DealerRecord,
+} from '@/types/dealers';
 import { CanonicalRole, DemoAccount, MockAuthSession } from '@/types/auth';
 import {
   DashboardFilters,
@@ -143,10 +157,13 @@ interface ErpStoreState {
   notifications: NotificationItem[];
   toasts: ToastNotice[];
 
-  // Centralized Approval Centre + Policies + Employee Drafts
+  // Centralized Approval Centre + Policies + Employee Drafts + Dealers
   approvalRequests: ApprovalRequestRecord[];
   approvalPolicies: ApprovalPolicyRule[];
   employeeDraftsByAccount: Record<string, EmployeeTransactionEntry[]>;
+  dealers: DealerRecord[];
+  dealerTransactions: DealerLedgerSourceTxn[];
+  dealerActivities: DealerActivityLog[];
 
   // Auth Actions
   hydrateSession: () => void;
@@ -194,6 +211,24 @@ interface ErpStoreState {
     kind: 'purchase_order' | 'expense' | 'stock_adjustment' | 'credit_limit'
   ) => ApprovalRequestRecord;
   resetDemoData: () => void;
+
+  // Dealer & Customer Management Actions
+  addDealer: (
+    input: Omit<DealerRecord, 'id' | 'dealerCode'> & { dealerCode?: string }
+  ) => { ok: true; dealer: DealerRecord } | { ok: false; error: string };
+  updateDealer: (
+    dealerId: string,
+    patch: Partial<DealerRecord>
+  ) => { ok: true } | { ok: false; error: string };
+  toggleDealerStatus: (dealerId: string) => void;
+  submitCreditLimitChangeRequest: (input: {
+    dealerId: string;
+    proposedLimitPaise: number;
+    currentOutstandingPaise: number;
+    reason: string;
+    docName?: string;
+  }) => { ok: true; requestId: string } | { ok: false; error: string };
+  importDealersBatch: (newDealers: DealerRecord[]) => number;
 
   // Synchronized Employee Submission Actions
   createEmployeeSubmission: (
@@ -246,6 +281,9 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
   approvalRequests: INITIAL_APPROVAL_REQUESTS,
   approvalPolicies: INITIAL_APPROVAL_POLICIES,
   employeeDraftsByAccount: buildInitialEmployeeDraftsMap(),
+  dealers: INITIAL_DEALERS,
+  dealerTransactions: INITIAL_DEALER_TRANSACTIONS,
+  dealerActivities: INITIAL_DEALER_ACTIVITIES,
 
   hydrateSession: () => {
     const existing = readPersistedSession();
@@ -539,9 +577,28 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
         : 'admin',
     };
 
+    const dealerActEntry: DealerActivityLog | null =
+      req.dealerOrSupplierId ||
+      state.dealers.some((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())
+        ? {
+            id: `dact-${Date.now()}`,
+            dealerId:
+              req.dealerOrSupplierId ??
+              state.dealers.find((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())?.id ??
+              '',
+            date: ts.date,
+            time: ts.time,
+            actor: reviewer.name,
+            role: reviewer.roleLabel,
+            action: `${req.requestTypeLabel} Updated`,
+            detail: `${req.requestId}: ${newNotif.message}`,
+          }
+        : null;
+
     set((s) => ({
       approvalRequests: s.approvalRequests.map((r) => (r.id === id ? updatedReq : r)),
       notifications: [newNotif, ...s.notifications],
+      dealerActivities: dealerActEntry ? [dealerActEntry, ...s.dealerActivities] : s.dealerActivities,
     }));
 
     return { ok: true, message: notifMessage };
@@ -599,9 +656,28 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
         : 'admin',
     };
 
+    const dealerActEntry: DealerActivityLog | null =
+      req.dealerOrSupplierId ||
+      state.dealers.some((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())
+        ? {
+            id: `dact-${Date.now()}`,
+            dealerId:
+              req.dealerOrSupplierId ??
+              state.dealers.find((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())?.id ??
+              '',
+            date: ts.date,
+            time: ts.time,
+            actor: reviewer.name,
+            role: reviewer.roleLabel,
+            action: `${req.requestTypeLabel} Updated`,
+            detail: `${req.requestId}: ${newNotif.message}`,
+          }
+        : null;
+
     set((s) => ({
       approvalRequests: s.approvalRequests.map((r) => (r.id === id ? updatedReq : r)),
       notifications: [newNotif, ...s.notifications],
+      dealerActivities: dealerActEntry ? [dealerActEntry, ...s.dealerActivities] : s.dealerActivities,
     }));
 
     return { ok: true, message: newNotif.message };
@@ -658,9 +734,28 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
         : 'admin',
     };
 
+    const dealerActEntry: DealerActivityLog | null =
+      req.dealerOrSupplierId ||
+      state.dealers.some((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())
+        ? {
+            id: `dact-${Date.now()}`,
+            dealerId:
+              req.dealerOrSupplierId ??
+              state.dealers.find((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())?.id ??
+              '',
+            date: ts.date,
+            time: ts.time,
+            actor: reviewer.name,
+            role: reviewer.roleLabel,
+            action: `${req.requestTypeLabel} Updated`,
+            detail: `${req.requestId}: ${newNotif.message}`,
+          }
+        : null;
+
     set((s) => ({
       approvalRequests: s.approvalRequests.map((r) => (r.id === id ? updatedReq : r)),
       notifications: [newNotif, ...s.notifications],
+      dealerActivities: dealerActEntry ? [dealerActEntry, ...s.dealerActivities] : s.dealerActivities,
     }));
 
     return { ok: true, message: newNotif.message };
@@ -727,9 +822,28 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
         : 'admin',
     };
 
+    const dealerActEntry: DealerActivityLog | null =
+      req.dealerOrSupplierId ||
+      state.dealers.some((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())
+        ? {
+            id: `dact-${Date.now()}`,
+            dealerId:
+              req.dealerOrSupplierId ??
+              state.dealers.find((d) => d.businessName.toLowerCase() === req.dealerOrSupplierName.toLowerCase())?.id ??
+              '',
+            date: ts.date,
+            time: ts.time,
+            actor: reviewer.name,
+            role: reviewer.roleLabel,
+            action: `${req.requestTypeLabel} Updated`,
+            detail: `${req.requestId}: ${newNotif.message}`,
+          }
+        : null;
+
     set((s) => ({
       approvalRequests: s.approvalRequests.map((r) => (r.id === id ? updatedReq : r)),
       notifications: [newNotif, ...s.notifications],
+      dealerActivities: dealerActEntry ? [dealerActEntry, ...s.dealerActivities] : s.dealerActivities,
     }));
 
     return { ok: true, message: `${req.requestId} rejected and submitter notified.` };
@@ -869,7 +983,271 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
       approvals: INITIAL_PENDING_APPROVALS,
       notifications: INITIAL_NOTIFICATIONS,
       employeeDraftsByAccount: buildInitialEmployeeDraftsMap(),
+      dealers: INITIAL_DEALERS,
+      dealerTransactions: INITIAL_DEALER_TRANSACTIONS,
+      dealerActivities: INITIAL_DEALER_ACTIVITIES,
     });
+  },
+
+  addDealer: (input) => {
+    const state = get();
+    const actor = state.currentUser ?? DEMO_ACCOUNTS[0];
+    const ts = getDemoTimeStamp();
+    const code = (input.dealerCode?.trim() || generateNextDealerCode(state.dealers)).toUpperCase();
+
+    if (state.dealers.some((d) => d.dealerCode.toLowerCase() === code.toLowerCase())) {
+      return { ok: false, error: `Duplicate Dealer ID "${code}" already exists.` };
+    }
+    if (
+      input.gstStatus === 'Registered' &&
+      input.gstin &&
+      state.dealers.some(
+        (d) => d.gstin && d.gstin.toLowerCase() === input.gstin!.trim().toLowerCase()
+      )
+    ) {
+      return { ok: false, error: `Duplicate GSTIN "${input.gstin}" is already registered to another dealer.` };
+    }
+    if (
+      wouldCreateCircularHierarchy(
+        code,
+        input.parentDistributorId ?? input.parentSuperStockistId,
+        state.dealers
+      )
+    ) {
+      return { ok: false, error: 'Circular distribution parent relationship detected.' };
+    }
+
+    const newDealer: DealerRecord = {
+      ...input,
+      id: `dlr-custom-${Date.now()}`,
+      dealerCode: code,
+    };
+
+    const act: DealerActivityLog = {
+      id: `dact-add-${Date.now()}`,
+      dealerId: newDealer.id,
+      date: ts.date,
+      time: ts.time,
+      actor: actor.name,
+      role: actor.roleLabel,
+      action: 'Dealer Registered',
+      detail: `Created ${newDealer.businessName} (${newDealer.dealerCode}, ${newDealer.dealerType}) assigned to ${newDealer.assignedEmployeeName}.`,
+    };
+
+    set((s) => ({
+      dealers: [newDealer, ...s.dealers],
+      dealerActivities: [act, ...s.dealerActivities],
+    }));
+
+    return { ok: true, dealer: newDealer };
+  },
+
+  updateDealer: (dealerId, patch) => {
+    const state = get();
+    const existing = state.dealers.find((d) => d.id === dealerId);
+    if (!existing) return { ok: false, error: 'Dealer not found.' };
+
+    const proposedParent =
+      patch.parentDistributorId !== undefined
+        ? patch.parentDistributorId
+        : patch.parentSuperStockistId !== undefined
+        ? patch.parentSuperStockistId
+        : existing.parentDistributorId ?? existing.parentSuperStockistId;
+
+    if (wouldCreateCircularHierarchy(dealerId, proposedParent, state.dealers)) {
+      return {
+        ok: false,
+        error: 'Cannot assign parent: this would create a circular distribution hierarchy.',
+      };
+    }
+
+    if (
+      patch.gstin &&
+      state.dealers.some(
+        (d) =>
+          d.id !== dealerId &&
+          d.gstin &&
+          d.gstin.toLowerCase() === patch.gstin!.trim().toLowerCase()
+      )
+    ) {
+      return { ok: false, error: `Duplicate GSTIN "${patch.gstin}" belongs to another dealer.` };
+    }
+
+    const actor = state.currentUser ?? DEMO_ACCOUNTS[0];
+    const ts = getDemoTimeStamp();
+    const act: DealerActivityLog = {
+      id: `dact-upd-${Date.now()}`,
+      dealerId,
+      date: ts.date,
+      time: ts.time,
+      actor: actor.name,
+      role: actor.roleLabel,
+      action: 'Dealer Profile Updated',
+      detail: `Updated details for ${patch.businessName ?? existing.businessName}.`,
+    };
+
+    set((s) => ({
+      dealers: s.dealers.map((d) => (d.id === dealerId ? { ...d, ...patch } : d)),
+      dealerActivities: [act, ...s.dealerActivities],
+    }));
+    return { ok: true };
+  },
+
+  toggleDealerStatus: (dealerId) => {
+    const state = get();
+    const existing = state.dealers.find((d) => d.id === dealerId);
+    if (!existing) return;
+
+    const nextStatus = existing.status === 'Active' ? 'Inactive' : 'Active';
+    const actor = state.currentUser ?? DEMO_ACCOUNTS[0];
+    const ts = getDemoTimeStamp();
+    const act: DealerActivityLog = {
+      id: `dact-stat-${Date.now()}`,
+      dealerId,
+      date: ts.date,
+      time: ts.time,
+      actor: actor.name,
+      role: actor.roleLabel,
+      action: nextStatus === 'Inactive' ? 'Dealer Deactivated' : 'Dealer Reactivated',
+      detail: `Marked ${existing.businessName} as ${nextStatus} (historical ledger preserved).`,
+    };
+
+    set((s) => ({
+      dealers: s.dealers.map((d) => (d.id === dealerId ? { ...d, status: nextStatus } : d)),
+      dealerActivities: [act, ...s.dealerActivities],
+    }));
+  },
+
+  submitCreditLimitChangeRequest: ({
+    dealerId,
+    proposedLimitPaise,
+    currentOutstandingPaise,
+    reason,
+    docName,
+  }) => {
+    const state = get();
+    const dealer = state.dealers.find((d) => d.id === dealerId);
+    if (!dealer) return { ok: false, error: 'Dealer not found.' };
+    if (!reason.trim()) return { ok: false, error: 'Reason for credit limit revision is required.' };
+
+    const actor = state.currentUser ?? DEMO_ACCOUNTS[0];
+    const ts = getDemoTimeStamp();
+    const seq = 90 + state.approvalRequests.length;
+    const requestId = `CL-${String(seq).padStart(4, '0')}`;
+
+    const newReq: ApprovalRequestRecord = {
+      id: `req-cl-${Date.now()}`,
+      requestId,
+      category: 'Credit Limit Changes',
+      requestTypeLabel: 'Credit Limit Revision',
+      submittedByAccountId: actor.id,
+      submittedByName: actor.name,
+      submittedByEmployeeId: actor.employeeId,
+      submittedByRole: actor.roleLabel,
+      submissionDate: '2026-12-24',
+      submissionTime: ts.time,
+      pendingHours: 1,
+      dealerOrSupplierId: dealer.id,
+      dealerOrSupplierName: dealer.businessName,
+      amountPaise: proposedLimitPaise,
+      workflowStage: 'PENDING_OPERATIONAL_APPROVAL',
+      approvalStageLabel: 'Pending Director Credit Approval',
+      status: 'Pending',
+      remarks: reason.trim(),
+      supportingDocs: docName
+        ? [
+            {
+              id: `doc-cl-${Date.now()}`,
+              fileName: docName,
+              docType: 'Credit Review Justification (Mock)',
+              fileSize: '185 KB',
+              uploadedAt: `${ts.date} ${ts.time}`,
+              previewSummary: reason.trim(),
+              referenceCode: requestId,
+            },
+          ]
+        : [],
+      details: {
+        kind: 'credit_limit',
+        dealerId: dealer.id,
+        dealerName: dealer.businessName,
+        existingCreditLimitPaise: dealer.creditLimitPaise,
+        requestedCreditLimitPaise: proposedLimitPaise,
+        currentOutstandingPaise,
+        reason: reason.trim(),
+      },
+      timeline: [
+        {
+          id: `tl-cl-1-${Date.now()}`,
+          action: 'Request submitted',
+          user: actor.name,
+          role: actor.roleLabel,
+          date: ts.date,
+          time: ts.time,
+          remarks: `Requested limit change from ${formatPaiseINR(dealer.creditLimitPaise)} to ${formatPaiseINR(proposedLimitPaise)}. Existing limit remains unchanged until approved.`,
+          outcome: 'neutral',
+        },
+      ],
+      versionHistory: [],
+    };
+
+    const act: DealerActivityLog = {
+      id: `dact-cl-${Date.now()}`,
+      dealerId: dealer.id,
+      date: ts.date,
+      time: ts.time,
+      actor: actor.name,
+      role: actor.roleLabel,
+      action: 'Credit Limit Requested',
+      detail: `Submitted ${requestId}: Proposed ${formatPaiseINR(proposedLimitPaise)} (Current limit ${formatPaiseINR(dealer.creditLimitPaise)} preserved while pending).`,
+    };
+
+    const notif: NotificationItem = {
+      id: `nt-cl-${Date.now()}`,
+      title: `Credit Limit Request · ${requestId}`,
+      message: `${actor.name} requested ${formatPaiseINR(proposedLimitPaise)} limit for ${dealer.businessName}.`,
+      timeLabel: 'Just now',
+      href: `/approvals?requestId=${requestId}`,
+      requestId,
+      unread: true,
+      audience: 'admin',
+    };
+
+    set((s) => ({
+      approvalRequests: [newReq, ...s.approvalRequests],
+      dealerActivities: [act, ...s.dealerActivities],
+      notifications: [notif, ...s.notifications],
+    }));
+
+    return { ok: true, requestId };
+  },
+
+  importDealersBatch: (newDealers) => {
+    const state = get();
+    const existingCodes = new Set(state.dealers.map((d) => d.dealerCode.toLowerCase()));
+    const validToAdd = newDealers.filter(
+      (d) => !existingCodes.has(d.dealerCode.toLowerCase())
+    );
+    if (validToAdd.length === 0) return 0;
+
+    const actor = state.currentUser ?? DEMO_ACCOUNTS[0];
+    const ts = getDemoTimeStamp();
+    const logs: DealerActivityLog[] = validToAdd.map((d, i) => ({
+      id: `dact-imp-${Date.now()}-${i}`,
+      dealerId: d.id,
+      date: ts.date,
+      time: ts.time,
+      actor: actor.name,
+      role: actor.roleLabel,
+      action: 'Dealer Imported',
+      detail: `Imported ${d.businessName} (${d.dealerCode}) via bulk sheet.`,
+    }));
+
+    set((s) => ({
+      dealers: [...validToAdd, ...s.dealers],
+      dealerActivities: [...logs, ...s.dealerActivities],
+    }));
+    return validToAdd.length;
   },
 
   // =========================================================================

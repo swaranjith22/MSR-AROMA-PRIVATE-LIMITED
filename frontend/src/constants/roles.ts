@@ -301,7 +301,7 @@ export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
   }
 
   if (role === 'SALES_EMPLOYEE') {
-    return EMPLOYEE_ALLOWED_ROUTES.has(pathname);
+    return EMPLOYEE_ALLOWED_ROUTES.has(pathname) || pathname.startsWith('/dealers/');
   }
 
   if (role === 'ADMIN') {
@@ -312,7 +312,34 @@ export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
   }
 
   if (role === 'CA') {
-    return pathname === '/dashboard' || pathname === '/approvals' || pathname === '/notifications' || pathname === '/user-guide';
+    return (
+      pathname === '/dashboard' ||
+      pathname === '/approvals' ||
+      pathname === '/dealers' ||
+      pathname.startsWith('/dealers/') ||
+      pathname === '/notifications' ||
+      pathname === '/user-guide'
+    );
+  }
+
+  if (role === 'SALES_MANAGER') {
+    return (
+      pathname === '/dashboard' ||
+      pathname === '/approvals' ||
+      pathname === '/dealers' ||
+      pathname.startsWith('/dealers/') ||
+      pathname === '/notifications' ||
+      pathname === '/user-guide'
+    );
+  }
+
+  if (role === 'DISTRIBUTOR' || role === 'SUPER_STOCKIST' || role === 'RETAILER') {
+    return (
+      pathname === '/dashboard' ||
+      pathname === '/dealers' ||
+      pathname.startsWith('/dealers/') ||
+      pathname === '/user-guide'
+    );
   }
 
   // Future role previews can view /dashboard and /user-guide while dedicated modules are built
