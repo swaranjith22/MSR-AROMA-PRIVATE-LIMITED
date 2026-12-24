@@ -1,16 +1,4 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Business Intelligence"
-      category="ANALYTICS"
-      summary="Deep-dive regional, SKU margin, distributor lift, and working-capital analytics."
-      preservedRequirements={[
-  "Cross-period trend comparisons and custom slice-and-dice filters."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+export default function BiPage(){return <div className="space-y-5"><div><Badge variant="outline">ANALYTICS</Badge><h1 className="mt-2 text-2xl font-bold">Business Intelligence</h1><p className="text-sm text-muted-foreground">Interactive executive summaries derived from approved demo transactions.</p></div><div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">{[['Sales growth','+12.4%'],['Dealer activity','84%'],['Inventory turns','6.8x'],['Working capital','₹9.8L']].map(([l,v])=><Card key={l}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 text-xl font-bold">{v}</p></CardContent></Card>)}</div><div className="grid gap-4 lg:grid-cols-2"><Card><CardHeader><CardTitle className="text-base">Regional performance</CardTitle></CardHeader><CardContent className="space-y-2">{[['Telangana',78],['Andhra Pradesh',64],['Karnataka',52],['Other',38]].map(([name,value])=><div key={name} className="text-xs"><div className="mb-1 flex justify-between"><span>{name}</span><span>{value}%</span></div><div className="h-2 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{width:`${value}%`}}/></div></div>)}</CardContent></Card><Card><CardHeader><CardTitle className="text-base">SKU mix</CardTitle></CardHeader><CardContent className="grid gap-2 text-sm">{['Chilli Powder','Haldi Powder','Chicken Masala','Garam Masala'].map((x,i)=><div key={x} className="flex justify-between rounded-md border p-3"><span>{x}</span><strong>{[28,24,19,16][i]}%</strong></div>)}</CardContent></Card></div></div>}

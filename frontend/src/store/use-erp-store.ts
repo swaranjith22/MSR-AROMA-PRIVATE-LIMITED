@@ -17,6 +17,41 @@ import {
   INITIAL_DEALER_TRANSACTIONS,
 } from '@/data/mock-dealers-data';
 import {
+  INITIAL_FUTURE_PRICES,
+  INITIAL_PRICE_HISTORY,
+  INITIAL_PRODUCTS,
+  INITIAL_PRODUCT_ACTIVITIES,
+  INITIAL_SKUS,
+  INITIAL_STOCK,
+} from '@/data/mock-products-data';
+import {
+  INITIAL_INVOICES,
+  INITIAL_PAYMENTS,
+  INITIAL_RETURNS,
+  INITIAL_SALES_ORDERS,
+  INITIAL_SCHEMES,
+} from '@/data/mock-commerce-data';
+import {
+  INITIAL_BOMS,
+  INITIAL_DISPATCHES,
+  INITIAL_EMPLOYEES,
+  INITIAL_EXPENSES,
+  INITIAL_LEAVES,
+  INITIAL_PAYROLL,
+  INITIAL_PRODUCTION_ORDERS,
+  INITIAL_PURCHASES,
+  INITIAL_STOCK_MOVEMENTS,
+  INITIAL_SUPPLIERS,
+  INITIAL_WAREHOUSES,
+} from '@/data/mock-operations-data';
+import {
+  INITIAL_AUDIT_RECORDS,
+  INITIAL_DOCUMENTS,
+  INITIAL_GST_FILINGS,
+  INITIAL_GST_NOTICES,
+  INITIAL_JOURNALS,
+} from '@/data/mock-final-data';
+import {
   INITIAL_NOTIFICATIONS,
   INITIAL_PENDING_APPROVALS,
 } from '@/data/mock-dashboard-data';
@@ -46,6 +81,41 @@ import {
   PendingApprovalItem,
   RoleKey,
 } from '@/types/erp';
+import {
+  FuturePriceRecord,
+  PriceHistoryRecord,
+  ProductActivityRecord,
+  ProductRecord,
+  SkuRecord,
+  StockRecord,
+} from '@/types/products';
+import {
+  InvoiceRecord,
+  PaymentRecord,
+  SalesOrderRecord,
+  SalesReturnRecord,
+  SchemeRecord,
+} from '@/types/commerce';
+import {
+  BomRecord,
+  DispatchRecord,
+  EmployeeRecord,
+  ExpenseRecord,
+  LeaveRecord,
+  PayrollRecord,
+  ProductionOrderRecord,
+  PurchaseRecord,
+  StockMovementRecord,
+  SupplierRecord,
+  WarehouseRecord,
+} from '@/types/operations';
+import {
+  AuditRecord,
+  DocumentRecord,
+  GstFilingRecord,
+  GstNoticeRecord,
+  JournalRecord,
+} from '@/types/final';
 
 export interface ToastNotice {
   id: string;
@@ -164,6 +234,33 @@ interface ErpStoreState {
   dealers: DealerRecord[];
   dealerTransactions: DealerLedgerSourceTxn[];
   dealerActivities: DealerActivityLog[];
+  products: ProductRecord[];
+  skus: SkuRecord[];
+  productStock: StockRecord[];
+  priceHistory: PriceHistoryRecord[];
+  futurePrices: FuturePriceRecord[];
+  productActivities: ProductActivityRecord[];
+  salesOrders: SalesOrderRecord[];
+  invoices: InvoiceRecord[];
+  payments: PaymentRecord[];
+  salesReturns: SalesReturnRecord[];
+  schemes: SchemeRecord[];
+  warehouses: WarehouseRecord[];
+  stockMovements: StockMovementRecord[];
+  suppliers: SupplierRecord[];
+  purchases: PurchaseRecord[];
+  boms: BomRecord[];
+  productionOrders: ProductionOrderRecord[];
+  dispatches: DispatchRecord[];
+  expenses: ExpenseRecord[];
+  employees: EmployeeRecord[];
+  leaves: LeaveRecord[];
+  payroll: PayrollRecord[];
+  journals: JournalRecord[];
+  gstFilings: GstFilingRecord[];
+  gstNotices: GstNoticeRecord[];
+  auditRecords: AuditRecord[];
+  documents: DocumentRecord[];
 
   // Auth Actions
   hydrateSession: () => void;
@@ -230,6 +327,30 @@ interface ErpStoreState {
   }) => { ok: true; requestId: string } | { ok: false; error: string };
   importDealersBatch: (newDealers: DealerRecord[]) => number;
 
+  // Product & SKU Management Actions
+  addProduct: (product: ProductRecord) => { ok: true } | { ok: false; error: string };
+  updateProduct: (productId: string, patch: Partial<ProductRecord>) => void;
+  toggleProductStatus: (productId: string) => void;
+  addSku: (sku: SkuRecord) => { ok: true } | { ok: false; error: string };
+  updateSku: (skuId: string, patch: Partial<SkuRecord>) => void;
+  applyBulkSkuPriceUpdate: (
+    skuIds: string[],
+    category: 'MRP' | 'Standard Selling Price' | 'Super Stockist Price' | 'Distributor Price' | 'Retailer Price',
+    mode: 'percentage_increase' | 'percentage_decrease' | 'fixed_increase' | 'fixed_decrease',
+    amount: number,
+    reason: string
+  ) => number;
+  addSalesOrder: (order: SalesOrderRecord) => void;
+  convertOrderToInvoice: (orderId: string) => string | null;
+  cancelSalesOrder: (orderId: string, reason: string) => void;
+  addInvoice: (invoice: InvoiceRecord) => void;
+  approveInvoice: (invoiceId: string) => void;
+  submitInvoiceApproval: (invoiceId: string) => void;
+  addPayment: (payment: PaymentRecord) => void;
+  approvePayment: (paymentId: string) => void;
+  addSalesReturn: (record: SalesReturnRecord) => void;
+  approveSalesReturn: (returnId: string) => void;
+
   // Synchronized Employee Submission Actions
   createEmployeeSubmission: (
     accountId: string,
@@ -284,6 +405,33 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
   dealers: INITIAL_DEALERS,
   dealerTransactions: INITIAL_DEALER_TRANSACTIONS,
   dealerActivities: INITIAL_DEALER_ACTIVITIES,
+  products: INITIAL_PRODUCTS,
+  skus: INITIAL_SKUS,
+  productStock: INITIAL_STOCK,
+  priceHistory: INITIAL_PRICE_HISTORY,
+  futurePrices: INITIAL_FUTURE_PRICES,
+  productActivities: INITIAL_PRODUCT_ACTIVITIES,
+  salesOrders: INITIAL_SALES_ORDERS,
+  invoices: INITIAL_INVOICES,
+  payments: INITIAL_PAYMENTS,
+  salesReturns: INITIAL_RETURNS,
+  schemes: INITIAL_SCHEMES,
+  warehouses: INITIAL_WAREHOUSES,
+  stockMovements: INITIAL_STOCK_MOVEMENTS,
+  suppliers: INITIAL_SUPPLIERS,
+  purchases: INITIAL_PURCHASES,
+  boms: INITIAL_BOMS,
+  productionOrders: INITIAL_PRODUCTION_ORDERS,
+  dispatches: INITIAL_DISPATCHES,
+  expenses: INITIAL_EXPENSES,
+  employees: INITIAL_EMPLOYEES,
+  leaves: INITIAL_LEAVES,
+  payroll: INITIAL_PAYROLL,
+  journals: INITIAL_JOURNALS,
+  gstFilings: INITIAL_GST_FILINGS,
+  gstNotices: INITIAL_GST_NOTICES,
+  auditRecords: INITIAL_AUDIT_RECORDS,
+  documents: INITIAL_DOCUMENTS,
 
   hydrateSession: () => {
     const existing = readPersistedSession();
@@ -976,6 +1124,256 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
     return newRec;
   },
 
+  addProduct: (product) => {
+    const state = get();
+    if (state.products.some((item) => item.code.toLowerCase() === product.code.toLowerCase())) {
+      return { ok: false, error: 'Duplicate product code.' };
+    }
+    set((s) => ({
+      products: [...s.products, product],
+      productActivities: [
+        {
+          id: `pa-${Date.now()}`,
+          productId: product.id,
+          date: '24/12/2026',
+          time: 'Just now',
+          actor: s.currentUser?.name ?? 'Demo Founder',
+          action: 'Product created',
+          detail: `${product.name} was added to the mock catalogue.`,
+        },
+        ...s.productActivities,
+      ],
+    }));
+    return { ok: true };
+  },
+
+  updateProduct: (productId, patch) =>
+    set((s) => ({
+      products: s.products.map((product) =>
+        product.id === productId
+          ? { ...product, ...patch, updatedAt: '2026-12-24' }
+          : product
+      ),
+    })),
+
+  toggleProductStatus: (productId) =>
+    set((s) => ({
+      products: s.products.map((product) =>
+        product.id === productId
+          ? { ...product, status: product.status === 'Active' ? 'Inactive' : 'Active', updatedAt: '2026-12-24' }
+          : product
+      ),
+    })),
+
+  addSku: (sku) => {
+    const state = get();
+    if (
+      state.skus.some(
+        (item) =>
+          item.code.toLowerCase() === sku.code.toLowerCase() ||
+          item.barcode.toLowerCase() === sku.barcode.toLowerCase()
+      )
+    ) {
+      return { ok: false, error: 'Duplicate SKU code or barcode.' };
+    }
+    set((s) => ({
+      skus: [...s.skus, sku],
+      productStock: [
+        ...s.productStock,
+        {
+          id: `stk-${sku.id}`,
+          skuId: sku.id,
+          warehouse: 'Hyderabad Central Depot',
+          batchNumber: `DRAFT-${String(s.skus.length + 1).padStart(4, '0')}`,
+          manufacturingDate: '2026-12-24',
+          expiryDate: '2027-12-24',
+          physicalStock: 0,
+          reservedStock: 0,
+          quarantinedStock: 0,
+          damagedStock: 0,
+          reorderLevel: sku.reorderLevel,
+        },
+      ],
+    }));
+    return { ok: true };
+  },
+
+  updateSku: (skuId, patch) =>
+    set((s) => ({
+      skus: s.skus.map((sku) => (sku.id === skuId ? { ...sku, ...patch } : sku)),
+    })),
+
+  applyBulkSkuPriceUpdate: (skuIds, category, mode, amount, reason) => {
+    const state = get();
+    let changed = 0;
+    const updatedSkus: SkuRecord[] = [];
+    const history: PriceHistoryRecord[] = [];
+
+    for (const sku of state.skus) {
+      if (!skuIds.includes(sku.id)) {
+        updatedSkus.push(sku);
+        continue;
+      }
+      const categoryKey =
+        category === 'MRP'
+          ? 'mrpPaise'
+          : category === 'Standard Selling Price'
+          ? 'sellingPricePaise'
+          : category === 'Super Stockist Price'
+          ? 'superStockistPricePaise'
+          : category === 'Distributor Price'
+          ? 'distributorPricePaise'
+          : 'retailerPricePaise';
+      const previous = sku[categoryKey];
+      let proposed =
+        mode === 'percentage_increase'
+          ? previous * (1 + amount / 100)
+          : mode === 'percentage_decrease'
+          ? previous * (1 - amount / 100)
+          : mode === 'fixed_increase'
+          ? previous + Math.round(amount * 100)
+          : previous - Math.round(amount * 100);
+      proposed = Math.max(0, Math.round(proposed));
+      if (proposed === previous) {
+        updatedSkus.push(sku);
+        continue;
+      }
+      updatedSkus.push({ ...sku, [categoryKey]: proposed });
+      history.push({
+        id: `ph-${sku.id}-${Date.now()}-${changed}`,
+        productId: sku.productId,
+        skuId: sku.id,
+        priceCategory: category,
+        previousPaise: previous,
+        newPaise: proposed,
+        effectiveDate: '2026-12-24',
+        updatedBy: state.currentUser?.name ?? 'Demo Founder',
+        updatedAt: '24/12/2026',
+        reason,
+      });
+      changed += 1;
+    }
+
+    set((s) => ({
+      skus: updatedSkus,
+      priceHistory: [...history, ...s.priceHistory],
+    }));
+    return changed;
+  },
+
+  addSalesOrder: (order) =>
+    set((s) => ({ salesOrders: [order, ...s.salesOrders] })),
+
+  convertOrderToInvoice: (orderId) => {
+    const state = get();
+    const order = state.salesOrders.find((item) => item.id === orderId);
+    if (!order || order.convertedInvoiceId) return null;
+    const invoiceId = `inv-${Date.now()}`;
+    const lines = order.lines.map((line) => ({
+      skuId: line.skuId,
+      skuCode: line.skuCode,
+      productName: line.productName,
+      packSize: line.packSize,
+      quantity: line.quantity - line.fulfilledQuantity,
+      freeQuantity: 0,
+      unit: line.unit,
+      batchNumber: 'DEMO-BATCH',
+      ratePaise: line.ratePaise,
+      discountPct: 0,
+      taxablePaise: line.taxablePaise,
+      hsnCode: 'DEMO-HSN',
+      gstRate: 5,
+      cgstPaise: Math.round(line.taxablePaise * 0.025),
+      sgstPaise: Math.round(line.taxablePaise * 0.025),
+      igstPaise: 0,
+      lineTotalPaise: Math.round(line.taxablePaise * 1.05),
+    }));
+    const invoice: InvoiceRecord = {
+      id: invoiceId,
+      invoiceNumber: `MSR-INV-2026-${String(state.invoices.length + 1).padStart(3, '0')}`,
+      requestNumber: `REQ-2026-${String(state.invoices.length + 1).padStart(3, '0')}`,
+      dealerId: order.dealerId,
+      dealerName: order.dealerName,
+      employeeName: order.employeeName,
+      warehouse: order.warehouse,
+      invoiceDate: '2026-12-24',
+      dueDate: order.expectedDeliveryDate,
+      status: 'Draft',
+      salesOrderId: order.id,
+      lines,
+      subtotalPaise: order.subtotalPaise,
+      discountPaise: order.discountPaise,
+      taxablePaise: order.taxablePaise,
+      cgstPaise: Math.round(order.taxablePaise * 0.025),
+      sgstPaise: Math.round(order.taxablePaise * 0.025),
+      igstPaise: 0,
+      transportPaise: 0,
+      packingPaise: 0,
+      roundOffPaise: 0,
+      totalPaise: Math.round(order.taxablePaise * 1.05),
+      remarks: 'Converted from approved sales order.',
+      postedLedger: false,
+      stockDeducted: false,
+    };
+    set((s) => ({
+      invoices: [invoice, ...s.invoices],
+      salesOrders: s.salesOrders.map((item) =>
+        item.id === orderId ? { ...item, convertedInvoiceId: invoiceId } : item
+      ),
+    }));
+    return invoiceId;
+  },
+
+  cancelSalesOrder: (orderId, reason) =>
+    set((s) => ({
+      salesOrders: s.salesOrders.map((order) =>
+        order.id === orderId ? { ...order, status: 'Cancelled', remarks: `${order.remarks} Cancelled: ${reason}` } : order
+      ),
+    })),
+
+  addInvoice: (invoice) =>
+    set((s) => ({ invoices: [invoice, ...s.invoices] })),
+
+  submitInvoiceApproval: (invoiceId) =>
+    set((s) => ({
+      invoices: s.invoices.map((invoice) =>
+        invoice.id === invoiceId
+          ? { ...invoice, status: invoice.discountReason ? 'Pending Discount Approval' : 'Pending Bill Approval' }
+          : invoice
+      ),
+    })),
+
+  approveInvoice: (invoiceId) =>
+    set((s) => ({
+      invoices: s.invoices.map((invoice) =>
+        invoice.id === invoiceId
+          ? { ...invoice, status: 'Approved', postedLedger: true, stockDeducted: true }
+          : invoice
+      ),
+    })),
+
+  addPayment: (payment) =>
+    set((s) => ({ payments: [payment, ...s.payments] })),
+
+  approvePayment: (paymentId) =>
+    set((s) => ({
+      payments: s.payments.map((payment) =>
+        payment.id === paymentId
+          ? { ...payment, status: payment.method === 'Cheque' ? 'Awaiting Clearance' : 'Cleared', ledgerPosted: payment.method !== 'Cheque' }
+          : payment
+      ),
+    })),
+
+  addSalesReturn: (record) =>
+    set((s) => ({ salesReturns: [record, ...s.salesReturns] })),
+
+  approveSalesReturn: (returnId) =>
+    set((s) => ({
+      salesReturns: s.salesReturns.map((record) =>
+        record.id === returnId ? { ...record, status: 'Approved', creditPosted: true } : record
+      ),
+    })),
+
   resetDemoData: () => {
     set({
       approvalRequests: INITIAL_APPROVAL_REQUESTS,
@@ -986,6 +1384,33 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
       dealers: INITIAL_DEALERS,
       dealerTransactions: INITIAL_DEALER_TRANSACTIONS,
       dealerActivities: INITIAL_DEALER_ACTIVITIES,
+      products: INITIAL_PRODUCTS,
+      skus: INITIAL_SKUS,
+      productStock: INITIAL_STOCK,
+      priceHistory: INITIAL_PRICE_HISTORY,
+      futurePrices: INITIAL_FUTURE_PRICES,
+      productActivities: INITIAL_PRODUCT_ACTIVITIES,
+      salesOrders: INITIAL_SALES_ORDERS,
+      invoices: INITIAL_INVOICES,
+      payments: INITIAL_PAYMENTS,
+      salesReturns: INITIAL_RETURNS,
+      schemes: INITIAL_SCHEMES,
+      warehouses: INITIAL_WAREHOUSES,
+      stockMovements: INITIAL_STOCK_MOVEMENTS,
+      suppliers: INITIAL_SUPPLIERS,
+      purchases: INITIAL_PURCHASES,
+      boms: INITIAL_BOMS,
+      productionOrders: INITIAL_PRODUCTION_ORDERS,
+      dispatches: INITIAL_DISPATCHES,
+      expenses: INITIAL_EXPENSES,
+      employees: INITIAL_EMPLOYEES,
+      leaves: INITIAL_LEAVES,
+      payroll: INITIAL_PAYROLL,
+      journals: INITIAL_JOURNALS,
+      gstFilings: INITIAL_GST_FILINGS,
+      gstNotices: INITIAL_GST_NOTICES,
+      auditRecords: INITIAL_AUDIT_RECORDS,
+      documents: INITIAL_DOCUMENTS,
     });
   },
 

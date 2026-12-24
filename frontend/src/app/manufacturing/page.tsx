@@ -1,16 +1,15 @@
 'use client';
 
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
+import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+import { formatPaiseINR } from '@/lib/money';
 
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Manufacturing"
-      category="OPERATIONS"
-      summary="Versioned spice BOMs, production batches, material consumption, output, wastage, and QC."
-      preservedRequirements={[
-  "Track raw/packaging issues, process wastage variance, lab QC release, and batch unit cost."
-]}
-    />
-  );
+export default function ManufacturingPage(){
+ const boms=useErpStore((s)=>s.boms);const orders=useErpStore((s)=>s.productionOrders);
+ const inProgress=orders.filter((o)=>o.status!=='Completed').length;
+ const qcPending=orders.filter((o)=>o.status==='QC Pending').length;
+ return <div className="space-y-5"><div className="flex flex-wrap justify-between gap-3"><div><Badge variant="outline">OPERATIONS</Badge><h1 className="mt-2 text-2xl font-bold">Manufacturing</h1><p className="text-sm text-muted-foreground">BOM, production batches, quality control and costing.</p></div><div className="flex flex-wrap gap-2">{['bom','orders','batches','quality','costing'].map((x)=><Button key={x} size="sm" variant="outline" asChild><Link href={`/manufacturing/${x}`}>{x==='bom'?'BOM':x[0].toUpperCase()+x.slice(1)}</Link></Button>)}</div></div><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[['Approved BOMs',boms.filter((b)=>b.status==='Approved').length],['Production orders',orders.length],['In progress',inProgress],['QC pending',qcPending]].map(([l,v])=><Card key={l}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 text-lg font-bold">{v}</p></CardContent></Card>)}</div><Card><CardHeader><CardTitle className="text-base">Production batches</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[850px] text-xs"><thead className="bg-muted/40"><tr>{['Number','Batch','Type','SKU','Planned','Actual','Wastage','Status'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{orders.map((o)=><tr key={o.id} className="border-t"><td className="px-3 py-3">{o.number}</td><td className="px-3 py-3">{o.batchNumber}</td><td className="px-3 py-3">{o.type}</td><td className="px-3 py-3">{o.finishedSkuCode}</td><td className="px-3 py-3">{o.plannedKg} kg</td><td className="px-3 py-3">{o.actualOutputKg} kg</td><td className="px-3 py-3">{o.wastageKg} kg</td><td className="px-3 py-3"><Badge variant={o.status==='Completed'?'success':'warning'}>{o.status}</Badge></td></tr>)}</tbody></table></CardContent></Card><Card><CardHeader><CardTitle className="text-base">BOM costing preview</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2">{boms.map((b)=><div key={b.id} className="rounded-md border p-3 text-sm"><p className="font-medium">{b.recipeName} · {b.version}</p><p className="text-xs text-muted-foreground">{b.finishedSkuCode} · expected output {b.expectedOutputKg}kg · loss {b.processingLossPct}%</p><p className="mt-2">Estimated batch cost: <strong>{formatPaiseINR(b.rawMaterialCostPaise+b.labourCostPaise+b.processingCostPaise)}</strong></p></div>)}</CardContent></Card></div>;
 }

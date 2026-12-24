@@ -1,16 +1,6 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Payroll"
-      category="PEOPLE"
-      summary="Salary structures, monthly payroll runs, and incentive payouts (pending Q22 scope confirmation)."
-      preservedRequirements={[
-  "Configurable Indian statutory components (PF, ESIC, PT, TDS) and summary GL posting."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+import { formatPaiseINR } from '@/lib/money';
+export default function PayrollPage(){const payroll=useErpStore((s)=>s.payroll);return <div className="space-y-5"><Badge variant="outline">PEOPLE</Badge><h1 className="mt-2 text-2xl font-bold">Payroll</h1><p className="text-sm text-muted-foreground">Configurable demo salary structures. Statutory deductions are not compliance-certified.</p><Card><CardHeader><CardTitle className="text-base">December payroll</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[950px] text-xs"><thead className="bg-muted/40"><tr>{['Employee','Basic','Allowances','Incentives','Deductions','Net payable','Approval','Payment'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{payroll.map((p)=><tr key={p.id} className="border-t"><td className="px-3 py-3">{p.employeeName}</td><td className="px-3 py-3">{formatPaiseINR(p.basicPaise)}</td><td className="px-3 py-3">{formatPaiseINR(p.allowancesPaise)}</td><td className="px-3 py-3">{formatPaiseINR(p.incentivesPaise)}</td><td className="px-3 py-3">{formatPaiseINR(p.deductionsPaise)}</td><td className="px-3 py-3 font-medium">{formatPaiseINR(p.netPaise)}</td><td className="px-3 py-3"><Badge variant={p.status==='Approved'?'success':'warning'}>{p.status}</Badge></td><td className="px-3 py-3">{p.paymentStatus}</td></tr>)}</tbody></table></CardContent></Card></div>}

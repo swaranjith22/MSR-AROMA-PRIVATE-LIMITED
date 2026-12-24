@@ -1,17 +1,13 @@
 'use client';
 
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
+import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+import { formatPaiseINR } from '@/lib/money';
 
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Receive Payments"
-      category="FINANCE"
-      summary="Cash, UPI, bank transfer, and cheque collections with proof attachments and approval gates."
-      preservedRequirements={[
-  "Pending/submitted collections do not reduce official customer outstanding until approved by Accounts.",
-  "Invoice-wise payment allocation and cheque bounce reversal tracking."
-]}
-    />
-  );
+export default function PaymentsPage(){
+ const payments=useErpStore((s)=>s.payments);const approve=useErpStore((s)=>s.approvePayment);const push=useErpStore((s)=>s.pushToast);
+ return <div className="space-y-5"><div className="flex justify-between"><div><Badge variant="outline">FINANCE</Badge><h1 className="mt-2 text-2xl font-bold">Payment Collections</h1><p className="text-sm text-muted-foreground">Approval-gated dealer collections and invoice allocations.</p></div><Button asChild><Link href="/payments/new">New Payment</Link></Button></div><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[['Collected',payments.filter((p)=>p.status==='Cleared').reduce((s,p)=>s+p.amountPaise,0)],['Pending',payments.filter((p)=>p.status==='Pending Approval').reduce((s,p)=>s+p.amountPaise,0)],['Cleared',payments.filter((p)=>p.status==='Cleared').length],['Awaiting Clearance',payments.filter((p)=>p.status==='Awaiting Clearance').length]].map(([l,v])=><Card key={l}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 text-lg font-bold">{typeof v==='number'&&l==='Collected'?formatPaiseINR(v):v}</p></CardContent></Card>)}</div><Card><CardHeader><CardTitle className="text-base">Payment register</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[850px] text-xs"><thead className="bg-muted/40"><tr>{['Receipt','Dealer','Date','Method','Reference','Amount','Status','Actions'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{payments.map((p)=><tr key={p.id} className="border-t"><td className="px-3 py-3 font-mono">{p.receiptNumber}</td><td className="px-3 py-3">{p.dealerName}</td><td className="px-3 py-3">{p.paymentDate}</td><td className="px-3 py-3">{p.method}</td><td className="px-3 py-3">{p.referenceNo}</td><td className="px-3 py-3 font-medium">{formatPaiseINR(p.amountPaise)}</td><td className="px-3 py-3"><Badge variant={p.status==='Cleared'?'success':'warning'}>{p.status}</Badge></td><td className="px-3 py-3">{p.status==='Pending Approval'&&<Button size="sm" onClick={()=>{approve(p.id);push('Payment approved','Payment moved to cleared or cheque clearance status.','success')}}>Approve</Button>}</td></tr>)}</tbody></table></CardContent></Card></div>;
 }

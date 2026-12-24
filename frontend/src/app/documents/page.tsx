@@ -1,0 +1,5 @@
+'use client';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+export default function DocumentsPage(){const documents=useErpStore((s)=>s.documents);const current=useErpStore((s)=>s.currentUser);const visible=documents.filter((d)=>current?d.restrictedTo.includes(current.role):false);return <div className="space-y-5"><div><Badge variant="outline">DOCUMENT CENTRE</Badge><h1 className="mt-2 text-2xl font-bold">Authorized Documents</h1></div><Card><CardHeader><CardTitle className="text-base">Document library</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2">{visible.map((d)=><div key={d.id} className="rounded-md border p-4 text-sm"><p className="font-medium">{d.name}</p><p className="text-xs text-muted-foreground">{d.category} · {d.recordId} · {d.uploadedAt}</p><Badge variant="outline" className="mt-2">DEMO PREVIEW</Badge></div>)}</CardContent></Card></div>}

@@ -1,16 +1,6 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Leave Management"
-      category="PEOPLE"
-      summary="Leave types, annual quota balances, and manager approval workflows."
-      preservedRequirements={[
-  "Leave request submission, balance validation, and approval delegation."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+export default function LeavePage(){const leaves=useErpStore((s)=>s.leaves);const push=useErpStore((s)=>s.pushToast);return <div className="space-y-5"><div className="flex justify-between"><div><Badge variant="outline">PEOPLE</Badge><h1 className="mt-2 text-2xl font-bold">Leave Management</h1></div><Button onClick={()=>push('Leave request','Leave request form is prepared in this prototype.','info')}>Request Leave</Button></div><Card><CardHeader><CardTitle className="text-base">Leave requests</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[750px] text-xs"><thead className="bg-muted/40"><tr>{['Employee','Type','From','To','Reason','Status'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{leaves.map((l)=><tr key={l.id} className="border-t"><td className="px-3 py-3">{l.employeeName}</td><td className="px-3 py-3">{l.leaveType}</td><td className="px-3 py-3">{l.startDate}</td><td className="px-3 py-3">{l.endDate}</td><td className="px-3 py-3">{l.reason}</td><td className="px-3 py-3"><Badge variant={l.status==='Approved'?'success':'warning'}>{l.status}</Badge></td></tr>)}</tbody></table></CardContent></Card></div>}

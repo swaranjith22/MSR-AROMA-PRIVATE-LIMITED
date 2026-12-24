@@ -1,16 +1,5 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Attendance"
-      category="PEOPLE"
-      summary="Daily attendance tracking across field sales, factory plant, and head office."
-      preservedRequirements={[
-  "Support field check-in logs, biometric/manual registers, and monthly attendance summaries."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+export default function AttendancePage(){const employees=useErpStore((s)=>s.employees);return <div className="space-y-5"><Badge variant="outline">PEOPLE</Badge><h1 className="mt-2 text-2xl font-bold">Attendance</h1><Card><CardHeader><CardTitle className="text-base">December attendance summary</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[700px] text-xs"><thead className="bg-muted/40"><tr>{['Employee','Present','Absent','Leave','Half-day'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{employees.map((e,i)=><tr key={e.id} className="border-t"><td className="px-3 py-3">{e.name}</td><td className="px-3 py-3">{i===2?19:20}</td><td className="px-3 py-3">{i===2?1:0}</td><td className="px-3 py-3">{i===1?1:0}</td><td className="px-3 py-3">{i===0?1:0}</td></tr>)}</tbody></table></CardContent></Card></div>}

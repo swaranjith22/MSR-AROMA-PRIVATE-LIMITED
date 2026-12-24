@@ -47,6 +47,23 @@ export default function BusinessDashboardPage() {
   const displayRole = currentUser?.roleLabel ?? persona.label;
   const displayScope = currentUser?.scopeSummary ?? persona.scopeSummary;
   const isFuturePreview = currentUser && !currentUser.dashboardImplemented;
+  const roleDashboardTitle: Record<string, string> =
+    {
+      SUPER_ADMIN: 'Founder Command Centre',
+      ADMIN: 'Operations Command Centre',
+      GENERAL_MANAGER: 'General Management Overview',
+      SALES_MANAGER: 'Sales Team Performance',
+      SALES_EMPLOYEE: 'Sales Employee Workspace',
+      ACCOUNTANT: 'Accounting & Collection Centre',
+      PURCHASE_MANAGER: 'Procurement Operations',
+      STOCK_MANAGER: 'Warehouse & Inventory Control',
+      PRODUCTION_MANAGER: 'Manufacturing Operations',
+      CA: 'CA Restricted Workspace',
+      SUPER_STOCKIST: 'Super Stockist Network',
+      DISTRIBUTOR: 'Distributor Partner Workspace',
+      RETAILER: 'Retailer Purchase Workspace',
+    };
+  const dashboardTitle = currentUser ? roleDashboardTitle[currentUser.role] ?? 'Business Overview' : 'Business Overview';
 
   const payload = React.useMemo(
     () => getDashboardDataSync(filters, role, financialYear),
@@ -70,7 +87,7 @@ export default function BusinessDashboardPage() {
             )}
           </div>
           <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
-            Business Overview
+            {dashboardTitle}
           </h1>
           <p className="text-sm text-muted-foreground">
             Good afternoon, {displayName.split(' ')[0]}. {displayScope}

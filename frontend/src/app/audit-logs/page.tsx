@@ -1,16 +1,5 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Audit Logs"
-      category="SYSTEM"
-      summary="Append-only before/after state diffs, request IDs, IP addresses, and export audit records."
-      preservedRequirements={[
-  "Database-protected immutable audit history across all state transitions."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+export default function AuditLogsPage(){const records=useErpStore((s)=>s.auditRecords);return <div className="space-y-5"><div><Badge variant="outline">SYSTEM · READ ONLY</Badge><h1 className="mt-2 text-2xl font-bold">Audit Logs</h1><p className="text-sm text-muted-foreground">Immutable demo activity history. Sensitive credentials are never logged.</p></div><Card><CardHeader><CardTitle className="text-base">Activity history</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[950px] text-xs"><thead className="bg-muted/40"><tr>{['Timestamp','Actor','Role','Module','Action','Record','Previous','Updated'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{records.map((r)=><tr key={r.id} className="border-t"><td className="px-3 py-3">{r.timestamp}</td><td className="px-3 py-3">{r.actor}</td><td className="px-3 py-3">{r.role}</td><td className="px-3 py-3">{r.module}</td><td className="px-3 py-3">{r.action}</td><td className="px-3 py-3 font-mono">{r.recordId}</td><td className="px-3 py-3">{r.previousValue}</td><td className="px-3 py-3">{r.updatedValue}</td></tr>)}</tbody></table></CardContent></Card></div>}

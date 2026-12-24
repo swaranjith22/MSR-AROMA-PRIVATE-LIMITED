@@ -1,16 +1,6 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Settings"
-      category="SYSTEM"
-      summary="Company profile, branches, GSTINs, voucher numbering, approval policies, and backup SLA settings."
-      preservedRequirements={[
-  "Configurable Indian FY settings and CA-confirmed statutory rules."
-]}
-    />
-  );
-}
+import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+export default function SettingsPage(){const routes=['company','users','roles','permissions','approvals','tax','financial-years','documents','notifications','security','backups'];return <div className="space-y-5"><div><Badge variant="outline">SYSTEM</Badge><h1 className="mt-2 text-2xl font-bold">Settings</h1><p className="text-sm text-muted-foreground">Company, role, security and prototype configuration controls.</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{routes.map((x)=><Button key={x} variant="outline" className="h-auto justify-start whitespace-normal py-4" asChild><Link href={`/settings/${x}`}>{x.split('-').map((w)=>w[0].toUpperCase()+w.slice(1)).join(' ')}</Link></Button>)}</div><Card><CardHeader><CardTitle className="text-base">Company preview</CardTitle></CardHeader><CardContent className="grid gap-3 text-sm md:grid-cols-2"><p>Company: <strong>MSR AROMA PRIVATE LIMITED</strong></p><p>Currency: <strong>INR (₹)</strong></p><p>Financial year: <strong>FY 2026–27</strong></p><p>GSTIN: <strong>Placeholder · CA confirmation required</strong></p></CardContent></Card></div>}

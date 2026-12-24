@@ -1,16 +1,12 @@
 'use client';
 
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
+import Link from 'next/link';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
 
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Dispatch"
-      category="OPERATIONS"
-      summary="Pick lists, Delivery Challans (DC-*), e-Way Bill readiness, and Proof of Delivery (POD)."
-      preservedRequirements={[
-  "FEFO batch picking and POD photo/OTP capture synced from Android."
-]}
-    />
-  );
+export default function DispatchPage(){
+ const dispatches=useErpStore((s)=>s.dispatches);const push=useErpStore((s)=>s.pushToast);
+ return <div className="space-y-5"><div className="flex flex-wrap justify-between gap-3"><div><Badge variant="outline">OPERATIONS</Badge><h1 className="mt-2 text-2xl font-bold">Dispatch &amp; Logistics</h1><p className="text-sm text-muted-foreground">Picking, packing, delivery challans and proof of delivery.</p></div><div className="flex gap-2"><Button size="sm" variant="outline" asChild><Link href="/dispatch/shipments">Shipments</Link></Button><Button size="sm" variant="outline" asChild><Link href="/dispatch/deliveries">Deliveries</Link></Button></div></div><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[['Dispatched',dispatches.filter((d)=>d.status==='Dispatched'||d.status==='In Transit').length],['Delivered',dispatches.filter((d)=>d.status==='Delivered').length],['Prepared',dispatches.filter((d)=>d.status==='Packed'||d.status==='Picking').length],['Packages',dispatches.reduce((sum,d)=>sum+d.packages,0)]].map(([l,v])=><Card key={l}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 text-lg font-bold">{v}</p></CardContent></Card>)}</div><Card><CardHeader><CardTitle className="text-base">Dispatch register</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[850px] text-xs"><thead className="bg-muted/40"><tr>{['Challan','Invoice','Dealer','Packages','Dispatch','Vehicle','LR','Status','Action'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{dispatches.map((d)=><tr key={d.id} className="border-t"><td className="px-3 py-3 font-mono">{d.number}</td><td className="px-3 py-3">{d.invoiceNumber}</td><td className="px-3 py-3">{d.dealerName}</td><td className="px-3 py-3">{d.packages}</td><td className="px-3 py-3">{d.dispatchDate}</td><td className="px-3 py-3">{d.vehicle}</td><td className="px-3 py-3">{d.lrNumber}</td><td className="px-3 py-3"><Badge variant={d.status==='Delivered'?'success':'warning'}>{d.status}</Badge></td><td className="px-3 py-3"><Button size="sm" variant="outline" onClick={()=>push('Print preview','Picking list and delivery challan preview prepared.','info')}>Print</Button></td></tr>)}</tbody></table></CardContent></Card></div>;
 }

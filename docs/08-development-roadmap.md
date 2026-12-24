@@ -5,6 +5,15 @@
 
 ---
 
+## Prototype Implementation Status
+
+- **Product & SKU Management:** Implemented as an interactive mock frontend across `/products`, `/products/skus`, `/products/pricing`, and `/products/[productId]`.
+- **Data scope:** Centralized Zustand mock records include the seven required finished products, five standard pack variants per finished product, raw materials, packaging materials, stock, price history, future prices, and role-specific previews.
+- **Prototype boundary:** No PostgreSQL writes, database migrations, Android implementation, or sales invoice builder are included.
+- **Validation:** Production build, TypeScript typecheck, and lint checks are used to verify the implemented frontend.
+
+---
+
 ## 1. Phase 0 — Pre-Approval Discovery & Design Gate *(Mandatory Before Coding)*
 
 | Deliverable | Owner | Output | Exit Gate |

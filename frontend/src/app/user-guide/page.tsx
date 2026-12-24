@@ -1,16 +1,4 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="User Guide"
-      category="SYSTEM"
-      summary="Role-specific ERP SOPs, keyboard shortcuts (Ctrl+K), and pre-development documentation links."
-      preservedRequirements={[
-  "Step-by-step onboarding guides for Founder, Sales, Warehouse, Accountant, and CA users."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+export default function UserGuidePage(){const topics=['Getting started','Login and demo account switching','Dashboard','Dealer and customer management','Product and SKU management','Sales orders and billing','Payment collections','Approval workflows','Inventory and manufacturing','Accounting and GST','Reports','Role-specific instructions','Frequently asked questions','Troubleshooting'];return <div className="space-y-5"><div><Badge variant="outline">HELP CENTRE</Badge><h1 className="mt-2 text-2xl font-bold">User Guide</h1><p className="text-sm text-muted-foreground">Searchable frontend demonstration instructions.</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{topics.map((topic,i)=><Card key={topic}><CardHeader><CardTitle className="text-sm">{i+1}. {topic}</CardTitle></CardHeader><CardContent className="text-xs text-muted-foreground">Demo guidance for {topic.toLowerCase()} is available in this prototype. Use the sidebar and Ctrl+K command palette to navigate.</CardContent></Card>)}</div></div>}

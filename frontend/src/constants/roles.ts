@@ -280,6 +280,15 @@ export const EMPLOYEE_ALLOWED_ROUTES = new Set<string>([
   '/outstanding',
   '/ledger',
   '/sales-returns',
+  '/sales/orders',
+  '/sales/invoices',
+  '/sales/returns',
+  '/sales/schemes',
+  '/sales/credit-notes',
+  '/payments',
+  '/dispatch',
+  '/attendance',
+  '/performance',
   '/products',
   '/performance',
   '/reports',
@@ -301,7 +310,17 @@ export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
   }
 
   if (role === 'SALES_EMPLOYEE') {
-    return EMPLOYEE_ALLOWED_ROUTES.has(pathname) || pathname.startsWith('/dealers/');
+    return (
+      EMPLOYEE_ALLOWED_ROUTES.has(pathname) ||
+      pathname.startsWith('/dealers/') ||
+      pathname.startsWith('/sales/orders') ||
+      pathname.startsWith('/sales/invoices') ||
+      pathname.startsWith('/sales/returns') ||
+      pathname.startsWith('/sales/credit-notes') ||
+      pathname.startsWith('/payments/') ||
+      pathname === '/products' ||
+      pathname.startsWith('/products/')
+    );
   }
 
   if (role === 'ADMIN') {
@@ -314,9 +333,33 @@ export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
   if (role === 'CA') {
     return (
       pathname === '/dashboard' ||
+      pathname === '/ca-portal' ||
+      pathname === '/ca/dashboard' ||
+      pathname.startsWith('/gst') ||
+      pathname === '/filing-records' ||
+      pathname === '/gst-reconciliation' ||
+      pathname === '/documents' ||
+      pathname === '/reports' ||
+      pathname === '/accounting' ||
+      pathname.startsWith('/accounting/') ||
       pathname === '/approvals' ||
       pathname === '/dealers' ||
       pathname.startsWith('/dealers/') ||
+      pathname === '/notifications' ||
+      pathname === '/user-guide'
+    );
+  }
+
+  if (role === 'GENERAL_MANAGER') {
+    return (
+      pathname === '/dashboard' ||
+      pathname === '/approvals' ||
+      pathname === '/dealers' ||
+      pathname.startsWith('/dealers/') ||
+      pathname === '/performance' ||
+      pathname === '/reports' ||
+      pathname === '/bi' ||
+      pathname === '/analytics' ||
       pathname === '/notifications' ||
       pathname === '/user-guide'
     );
@@ -328,6 +371,19 @@ export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
       pathname === '/approvals' ||
       pathname === '/dealers' ||
       pathname.startsWith('/dealers/') ||
+      pathname === '/performance' ||
+      pathname === '/reports' ||
+      pathname === '/products' ||
+      pathname.startsWith('/products/') ||
+      pathname.startsWith('/sales/orders') ||
+      pathname.startsWith('/sales/invoices') ||
+      pathname === '/receive-payments' ||
+      pathname === '/outstanding' ||
+      pathname === '/ledger' ||
+      pathname.startsWith('/dispatch') ||
+      pathname.startsWith('/sales/') ||
+      pathname.startsWith('/sales-orders') ||
+      pathname.startsWith('/sales-invoices') ||
       pathname === '/notifications' ||
       pathname === '/user-guide'
     );
@@ -338,6 +394,49 @@ export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
       pathname === '/dashboard' ||
       pathname === '/dealers' ||
       pathname.startsWith('/dealers/') ||
+      pathname === '/products' ||
+      pathname.startsWith('/products/') ||
+      pathname === '/user-guide'
+    );
+  }
+
+  if (role === 'PURCHASE_MANAGER') {
+    return (
+      pathname === '/dashboard' ||
+      pathname.startsWith('/suppliers') ||
+      pathname.startsWith('/purchases') ||
+      pathname === '/supplier-payments' ||
+      pathname === '/inventory' ||
+      pathname.startsWith('/inventory/') ||
+      pathname === '/notifications' ||
+      pathname === '/user-guide'
+    );
+  }
+
+  if (role === 'PRODUCTION_MANAGER') {
+    return (
+      pathname === '/dashboard' ||
+      pathname.startsWith('/manufacturing') ||
+      pathname.startsWith('/inventory') ||
+      pathname.startsWith('/warehouses') ||
+      pathname.startsWith('/dispatch') ||
+      pathname === '/products' ||
+      pathname.startsWith('/products/') ||
+      pathname === '/notifications' ||
+      pathname === '/user-guide'
+    );
+  }
+
+  if (role === 'STOCK_MANAGER') {
+    return (
+      pathname === '/dashboard' ||
+      pathname.startsWith('/inventory') ||
+      pathname.startsWith('/warehouses') ||
+      pathname.startsWith('/manufacturing') ||
+      pathname.startsWith('/dispatch') ||
+      pathname === '/products' ||
+      pathname.startsWith('/products/') ||
+      pathname === '/notifications' ||
       pathname === '/user-guide'
     );
   }

@@ -1,16 +1,6 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="Reports"
-      category="ANALYTICS"
-      summary="On-demand and scheduled PDF & Excel exports across all ERP modules."
-      preservedRequirements={[
-  "Sales, GST, inventory ageing, party statements, P&L, and Balance Sheet exports respecting user scopes."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+export default function ReportsPage(){const push=useErpStore((s)=>s.pushToast);const reports=['Daily sales','Monthly sales','Product-wise sales','Dealer-wise sales','Employee performance','Customer outstanding','Supplier outstanding','Receivable aging','Stock summary','Batch / expiry report','Production report','Expense report','Profit and loss','Balance sheet','Trial balance','GST reports','Approval history','Audit activity'];return <div className="space-y-5"><div><Badge variant="outline">ANALYTICS</Badge><h1 className="mt-2 text-2xl font-bold">Report Centre</h1><p className="text-sm text-muted-foreground">Filtered PDF and Excel report previews across ERP modules.</p></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{reports.map((report)=><Card key={report}><CardHeader><CardTitle className="text-sm">{report}</CardTitle></CardHeader><CardContent className="flex gap-2"><Button size="sm" variant="outline" onClick={()=>push('PDF preview',`${report} PDF preview prepared.`,'info')}>PDF</Button><Button size="sm" variant="outline" onClick={()=>push('Excel prepared',`${report} XLSX export prepared.`,'info')}>Excel</Button></CardContent></Card>)}</div></div>}

@@ -1,16 +1,6 @@
 'use client';
-
-import { PlannedModulePage } from '@/components/shared/planned-module-page';
-
-export default function ModulePlaceholderPage() {
-  return (
-    <PlannedModulePage
-      title="WhatsApp"
-      category="COMMUNICATION"
-      summary="Dealer communication templates for invoices, account statements, and dispatch updates (simulation)."
-      preservedRequirements={[
-  "No real external WhatsApp messages sent in prototype; requires client-approved BSP integration in production."
-]}
-    />
-  );
-}
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useErpStore } from '@/store/use-erp-store';
+export default function WhatsAppPage(){const dealers=useErpStore((s)=>s.dealers);const push=useErpStore((s)=>s.pushToast);const templates=[['Payment Reminder','Dear {dealer}, a payment reminder is due. Please view the attached statement.'],['Invoice Sharing','Dear {dealer}, your demo invoice is attached for review.'],['Order Confirmation','Dear {dealer}, your sales order has been confirmed.']];return <div className="space-y-5"><div><Badge variant="outline">COMMUNICATION · DEMO</Badge><h1 className="mt-2 text-2xl font-bold">WhatsApp &amp; Communication</h1><p className="text-sm text-muted-foreground">No external messages are sent. Attachments and delivery status are simulated.</p></div><div className="grid gap-4 lg:grid-cols-2">{templates.map(([title,message])=><Card key={title}><CardHeader><CardTitle className="text-base">{title}</CardTitle></CardHeader><CardContent className="space-y-3"><p className="rounded-md border p-3 text-sm">{message}</p><Button size="sm" variant="outline" onClick={()=>push('Message preview','Editable demo communication prepared.','info')}>Preview Message</Button></CardContent></Card>)}</div><Card><CardHeader><CardTitle className="text-base">Dealer contact preview</CardTitle></CardHeader><CardContent className="grid gap-2 md:grid-cols-2">{dealers.slice(0,6).map((d)=><div key={d.id} className="flex justify-between rounded-md border p-3 text-sm"><span>{d.businessName}</span><span className="text-muted-foreground">{d.mobile}</span></div>)}</CardContent></Card></div>}
