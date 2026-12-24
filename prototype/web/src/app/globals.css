@@ -1,0 +1,53 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Clean white & light grey surfaces */
+    --background: 120 12% 97%;
+    --foreground: 150 25% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 150 25% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 150 25% 11%;
+
+    /* Deep botanical green primary (#14532D) */
+    --primary: 144 61% 20%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Soft sage/grey secondary */
+    --secondary: 135 12% 94%;
+    --secondary-foreground: 150 25% 15%;
+
+    --muted: 140 10% 94%;
+    --muted-foreground: 150 10% 42%;
+
+    /* Subtle spice-inspired orange accent (#EA580C / #FFF7ED) */
+    --accent: 27 100% 95%;
+    --accent-foreground: 20 82% 38%;
+
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 140 12% 89%;
+    --input: 140 12% 85%;
+    --ring: 144 61% 20%;
+
+    --radius: 0.625rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased font-sans selection:bg-forest-100 selection:text-forest-900;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

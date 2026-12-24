@@ -1,0 +1,46 @@
+import { ModuleDefinition, ModuleSlug } from '@/components/erp/module-engine/types';
+import {
+  ACCOUNTING_DEF,
+  CA_PORTAL_DEF,
+  DISTRIBUTION_DEF,
+  EXPENSES_DEF,
+  INVENTORY_DEF,
+  INVOICES_DEF,
+  PAYMENTS_DEF,
+  PRODUCTION_DEF,
+  PRODUCTS_DEF,
+  PURCHASES_DEF,
+} from './module-definitions-part1';
+import {
+  APPROVALS_DEF,
+  AUDIT_LOGS_DEF,
+  COMPANY_SETTINGS_DEF,
+  DISPATCH_DEF,
+  HR_DEF,
+  REPORTS_DEF,
+  RETURNS_DEF,
+  SCHEMES_DEF,
+  USERS_DEF,
+} from './module-definitions-part2';
+
+export const MODULE_REGISTRY: Record<ModuleSlug, ModuleDefinition> = {
+  products: PRODUCTS_DEF,
+  distribution: DISTRIBUTION_DEF,
+  invoices: INVOICES_DEF,
+  purchases: PURCHASES_DEF,
+  inventory: INVENTORY_DEF,
+  production: PRODUCTION_DEF,
+  payments: PAYMENTS_DEF,
+  accounting: ACCOUNTING_DEF,
+  'ca-portal': CA_PORTAL_DEF,
+  expenses: EXPENSES_DEF,
+  hr: HR_DEF,
+  schemes: SCHEMES_DEF,
+  returns: RETURNS_DEF,
+  dispatch: DISPATCH_DEF,
+  approvals: APPROVALS_DEF,
+  reports: REPORTS_DEF,
+  users: USERS_DEF,
+  'company-settings': COMPANY_SETTINGS_DEF,
+  'audit-backups': AUDIT_LOGS_DEF,
+};
