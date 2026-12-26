@@ -125,6 +125,7 @@ export interface ToastNotice {
 }
 
 const SESSION_STORAGE_KEY = 'msr_erp_demo_session_v1';
+const THEME_STORAGE_KEY = 'msr_erp_theme';
 
 const DEFAULT_FILTERS: DashboardFilters = {
   datePreset: 'this_month',
@@ -179,21 +180,6 @@ function persistSession(session: MockAuthSession | null) {
     }
   } catch {
     // Ignore storage errors in restricted environments
-  }
-}
-
-function readPersistedSession(): MockAuthSession | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw =
-      window.sessionStorage.getItem(SESSION_STORAGE_KEY) ??
-      window.localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as MockAuthSession;
-    if (!parsed?.accountId) return null;
-    return parsed;
-  } catch {
-    return null;
   }
 }
 
@@ -434,18 +420,19 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
   documents: INITIAL_DOCUMENTS,
 
   hydrateSession: () => {
-    const existing = readPersistedSession();
-    if (!existing) {
-      set({ hydrated: true, isAuthenticated: false, currentUser: null });
-      return;
+    persistSession(null);
+    let theme: 'light' | 'dark' = 'light';
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark') {
+        theme = 'dark';
+      }
+    } catch {
+      // Keep the default when browser storage is unavailable.
     }
-    const account = getDemoAccountById(existing.accountId);
-    set({
-      hydrated: true,
-      isAuthenticated: true,
-      currentUser: account,
-      role: mapCanonicalRoleToDashboardRole(account.role),
-    });
+    if (typeof document !== 'undefined') {
+      document.documentElement.classList.toggle('dark', theme === 'dark');
+    }
+    set({ hydrated: true, isAuthenticated: false, currentUser: null, theme });
   },
 
   loginAsDemoAccount: (accountId, rememberMe = true) => {
@@ -509,6 +496,11 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
       const next = s.theme === 'light' ? 'dark' : 'light';
       if (typeof document !== 'undefined') {
         document.documentElement.classList.toggle('dark', next === 'dark');
+      }
+      try {
+        if (typeof window !== 'undefined') window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // The theme still works for this session if storage is unavailable.
       }
       return { theme: next };
     }),

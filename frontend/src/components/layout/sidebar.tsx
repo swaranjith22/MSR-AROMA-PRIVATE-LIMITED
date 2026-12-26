@@ -121,7 +121,7 @@ export function Sidebar() {
         {/* Scrollable Navigation with slim dark scrollbar */}
         <nav
           aria-label="Primary Sidebar Navigation"
-          className="sidebar-scroll flex-1 overflow-y-auto px-2.5 py-3 space-y-3"
+          className="sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3 space-y-3"
         >
           {isEmployee ? (
             <div className="space-y-1">
@@ -372,7 +372,7 @@ export function Sidebar() {
         transition={{ duration: 0.2, ease: 'easeInOut' }}
         className="hidden lg:block shrink-0"
       >
-        <div className="sticky top-0 h-screen">{renderSidebarBody(false)}</div>
+        <div className="fixed inset-y-0" style={{ width: 'inherit' }}>{renderSidebarBody(false)}</div>
       </motion.aside>
 
       {/* Mobile Navigation Drawer */}

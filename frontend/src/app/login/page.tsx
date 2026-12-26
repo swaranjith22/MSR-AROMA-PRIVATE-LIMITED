@@ -341,14 +341,7 @@ export default function LoginPage() {
               </div>
 
               <div className="flex items-center justify-between pt-0.5">
-                <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 rounded border-input accent-primary"
-                    {...register('rememberMe')}
-                  />
-                  Remember demo session on this browser
-                </label>
+                <span className="text-xs text-muted-foreground">Sign in again after refreshing</span>
                 <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                   <Lock className="h-3 w-3" />
                   Demo only
@@ -389,7 +382,7 @@ export default function LoginPage() {
             </div>
 
             <div className="grid gap-2.5 sm:grid-cols-2">
-              {DEMO_ACCOUNTS.map((acc) => {
+              {DEMO_ACCOUNTS.filter((acc) => acc.role !== 'SALES_EMPLOYEE').map((acc) => {
                 const isBusy = loadingAccountId === acc.id;
                 return (
                   <div
@@ -446,6 +439,23 @@ export default function LoginPage() {
                   </div>
                 );
               })}
+              <div className="flex flex-col justify-between rounded-md border bg-card p-3">
+                <div className="flex items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-bold text-white">E</span>
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">Employee portal</p>
+                    <p className="text-[11px] text-muted-foreground">One portal for all employees</p>
+                  </div>
+                </div>
+                <p className="mt-2 text-[11px] text-muted-foreground">Enter your own email or employee ID and password above.</p>
+                <Button type="button" size="sm" className="mt-3 h-7 text-[11px]" onClick={() => {
+                  setValue('identifier', '');
+                  document.getElementById('identifier')?.focus();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}>
+                  Sign in as employee <ArrowRight className="h-3 w-3" />
+                </Button>
+              </div>
             </div>
 
             <div className="pt-1">
