@@ -9,12 +9,7 @@ import {
   Package,
   ReceiptText,
   RotateCcw,
-  Send,
-  TrendingUp,
-  User,
   Users,
-  Bell,
-  LogOut,
   type LucideIcon,
 } from 'lucide-react';
 import { CanonicalRole, DemoAccount } from '@/types/auth';
@@ -223,14 +218,6 @@ export const FUTURE_DEMO_ROLES: DemoAccount[] = ALL_ROLE_DEFINITIONS.filter(
   scopeSummary: r.description,
 }));
 
-export function findDemoAccountByIdentifier(identifier: string): DemoAccount | undefined {
-  const q = identifier.trim().toLowerCase();
-  if (!q) return undefined;
-  return [...DEMO_ACCOUNTS, ...FUTURE_DEMO_ROLES].find(
-    (a) => a.email.toLowerCase() === q || a.employeeId.toLowerCase() === q
-  );
-}
-
 export function getDemoAccountById(id: string): DemoAccount {
   return (
     [...DEMO_ACCOUNTS, ...FUTURE_DEMO_ROLES].find((a) => a.id === id) ?? DEMO_ACCOUNTS[0]
@@ -248,26 +235,16 @@ export interface EmployeeNavItem {
 // Strict 16-item Employee Sidebar from Part 9 specification
 export const EMPLOYEE_SIDEBAR_ITEMS: EmployeeNavItem[] = [
   { label: 'Dashboard', href: '/employee/dashboard', icon: LayoutDashboard },
-  {
-    label: 'My Submissions',
-    href: '/employee/submissions',
-    icon: Send,
-    badgeKey: 'pending_submissions',
-  },
-  { label: 'My Dealers', href: '/dealers', icon: Users },
+  { label: 'Dealers', href: '/dealers', icon: Users },
   { label: 'Sales & Invoices', href: '/sales-invoices', icon: ReceiptText },
-  { label: 'Submit Payment', href: '/receive-payments', icon: HandCoins },
+  { label: 'Receive Payments', href: '/receive-payments', icon: HandCoins },
   { label: 'Outstanding Balances', href: '/outstanding', icon: CreditCard },
   { label: 'Account Ledger', href: '/ledger', icon: BookOpen },
   { label: 'Sales Returns', href: '/sales-returns', icon: RotateCcw },
   { label: 'Products & SKU', href: '/products', icon: Package },
-  { label: 'My Performance', href: '/performance', icon: TrendingUp },
-  { label: 'My Reports', href: '/reports', icon: FileSpreadsheet },
+  { label: 'Reports', href: '/reports', icon: FileSpreadsheet },
   { label: 'WhatsApp', href: '/whatsapp', icon: MessageSquare },
-  { label: 'Notifications', href: '/notifications', icon: Bell, badgeKey: 'notifications' },
   { label: 'User Guide', href: '/user-guide', icon: HelpCircle },
-  { label: 'My Profile', href: '/employee/profile', icon: User },
-  { label: 'Logout', href: '#logout', icon: LogOut, isLogout: true },
 ];
 
 export const EMPLOYEE_ALLOWED_ROUTES = new Set<string>([
@@ -297,13 +274,22 @@ export const EMPLOYEE_ALLOWED_ROUTES = new Set<string>([
   '/user-guide',
 ]);
 
-// Routes restricted exclusively to SUPER_ADMIN / company-wide admins when ADMIN is signed in
-const SUPER_ADMIN_ONLY_ROUTES = new Set<string>(['/users']);
-
-export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
+export function canAccessRoute(role: CanonicalRole, pathname: string, permissions: string[] = []): boolean {
   if (pathname === '/login' || pathname === '/unauthorized' || pathname === '/') {
     return true;
   }
+
+  if (pathname === '/change-password' || pathname === '/sessions') return true;
+
+  const requiredPermission =
+    pathname === '/users'
+      ? 'users:VIEW'
+      : pathname === '/audit-logs'
+        ? 'audit_logs:VIEW'
+        : pathname === '/roles'
+          ? 'roles:VIEW'
+        : undefined;
+  if (requiredPermission && !permissions.includes(requiredPermission)) return false;
 
   if (role === 'SUPER_ADMIN') {
     return true;
@@ -324,8 +310,6 @@ export function canAccessRoute(role: CanonicalRole, pathname: string): boolean {
   }
 
   if (role === 'ADMIN') {
-    // Admin cannot access Super-Admin exclusive User Management security root or Employee-only views
-    if (SUPER_ADMIN_ONLY_ROUTES.has(pathname)) return false;
     if (pathname.startsWith('/employee/')) return false;
     return true;
   }

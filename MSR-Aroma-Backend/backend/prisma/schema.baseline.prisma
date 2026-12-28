@@ -1,0 +1,51 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  GENERAL_MANAGER
+  SALES_MANAGER
+  SALES_EMPLOYEE
+  ACCOUNTANT
+  PURCHASE_MANAGER
+  STOCK_MANAGER
+  PRODUCTION_MANAGER
+  CA
+  SUPER_STOCKIST
+  DISTRIBUTOR
+  RETAILER
+}
+model User {
+  id String @id @default(uuid())
+  companyId String
+  email String @unique
+  name String
+  role Role
+  passwordHash String
+  active Boolean @default(true)
+  sessions Session[]
+  parties Party[]
+  @@unique([companyId, id])
+}
+model Session {
+  digest String @id
+  userId String
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+model Party {
+  id String @id @default(uuid())
+  companyId String
+  dealerCode String
+  businessName String
+  assignedTo String
+  employee User @relation(fields:[companyId,assignedTo], references:[companyId,id])
+  @@unique([companyId,dealerCode])
+  @@index([companyId,assignedTo])
+}

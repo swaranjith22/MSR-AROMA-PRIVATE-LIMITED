@@ -26,7 +26,6 @@ import {
 } from '@/components/ui/select';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { CurrencyDisplay } from '@/components/shared/currency-display';
-import { DEMO_ACCOUNTS } from '@/constants/roles';
 import { formatDateIN, formatINR } from '@/lib/formatters';
 import {
   getEmployeeDashboardSnapshot,
@@ -55,8 +54,8 @@ export default function EmployeeDashboardPage() {
   const approvalRequests = useErpStore((s) => s.approvalRequests);
   const employeeDraftsByAccount = useErpStore((s) => s.employeeDraftsByAccount);
 
-  const activeEmployee =
-    currentUser?.role === 'SALES_EMPLOYEE' ? currentUser : DEMO_ACCOUNTS[2];
+  const activeEmployee = currentUser?.role === 'SALES_EMPLOYEE' ? currentUser : null;
+  const accountId = activeEmployee?.id ?? '';
 
   const [datePreset, setDatePreset] = React.useState<EmployeeDatePreset>('this_month');
   const [customFrom, setCustomFrom] = React.useState('2026-12-01');
@@ -78,17 +77,17 @@ export default function EmployeeDashboardPage() {
   const entriesForEmployee = React.useMemo(
     () =>
       getSyncedEmployeeEntries(
-        activeEmployee.id,
+        accountId,
         approvalRequests,
-        employeeDraftsByAccount[activeEmployee.id] ?? []
+        employeeDraftsByAccount[accountId] ?? []
       ),
-    [activeEmployee.id, approvalRequests, employeeDraftsByAccount]
+    [accountId, approvalRequests, employeeDraftsByAccount]
   );
 
   const snapshot = React.useMemo(
     () =>
       getEmployeeDashboardSnapshot(
-        activeEmployee.id,
+        accountId,
         entriesForEmployee,
         datePreset,
         customFrom,
@@ -97,7 +96,7 @@ export default function EmployeeDashboardPage() {
         skuPackFilter
       ),
     [
-      activeEmployee.id,
+      accountId,
       customFrom,
       customTo,
       datePreset,
@@ -109,12 +108,15 @@ export default function EmployeeDashboardPage() {
 
   const { kpis } = snapshot;
 
+  if (!activeEmployee) return null;
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="outline">PROTOTYPE DATA</Badge>
             <Badge variant="outline" className="font-mono text-[11px]">
               {activeEmployee.employeeId}
             </Badge>

@@ -243,8 +243,7 @@ export function OperationalDashboardGrid({
             const opensModal =
               qa.label === 'Create invoice' ||
               qa.label === 'Receive payment' ||
-              qa.label === 'Add dealer' ||
-              qa.label === 'Create purchase';
+              qa.label === 'Add dealer';
 
             if (opensModal) {
               return (

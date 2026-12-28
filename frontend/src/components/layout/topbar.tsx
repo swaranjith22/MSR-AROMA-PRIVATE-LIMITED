@@ -13,20 +13,16 @@ import {
   PanelLeft,
   Plus,
   Search,
+  ShieldCheck,
   Sun,
   User,
-  UserCheck,
 } from 'lucide-react';
 import {
   ALL_SIDEBAR_ITEMS,
   FINANCIAL_YEARS,
-  QUICK_CREATE_ACTIONS,
+  VISIBLE_QUICK_CREATE_ACTIONS,
 } from '@/constants/navigation';
-import {
-  DEMO_ACCOUNTS,
-  EMPLOYEE_SIDEBAR_ITEMS,
-  FUTURE_DEMO_ROLES,
-} from '@/constants/roles';
+import { EMPLOYEE_SIDEBAR_ITEMS } from '@/constants/roles';
 import { useErpStore } from '@/store/use-erp-store';
 import { Button } from '@/components/ui/button';
 import {
@@ -58,7 +54,6 @@ export function Topbar({
   const financialYear = useErpStore((s) => s.financialYear);
   const setFinancialYear = useErpStore((s) => s.setFinancialYear);
   const currentUser = useErpStore((s) => s.currentUser);
-  const switchDemoAccount = useErpStore((s) => s.switchDemoAccount);
   const logout = useErpStore((s) => s.logout);
   const notifications = useErpStore((s) => s.notifications);
   const markAllNotificationsRead = useErpStore((s) => s.markAllNotificationsRead);
@@ -74,8 +69,7 @@ export function Topbar({
     }
   }, []);
 
-  const activeUser = currentUser ?? DEMO_ACCOUNTS[0];
-  const isEmployee = activeUser.role === 'SALES_EMPLOYEE';
+  const isEmployee = currentUser?.role === 'SALES_EMPLOYEE';
 
   const breadcrumbMeta = React.useMemo(() => {
     if (pathname === '/employee/dashboard') {
@@ -103,15 +97,15 @@ export function Topbar({
 
   const scopedNotifications = React.useMemo(() => {
     return notifications.filter((n) =>
-      isEmployee ? n.audience === activeUser.id : n.audience === 'admin'
+      isEmployee ? n.audience === currentUser?.id : n.audience === 'admin'
     );
-  }, [activeUser.id, isEmployee, notifications]);
+  }, [currentUser?.id, isEmployee, notifications]);
 
   const unreadCount = scopedNotifications.filter((n) => n.unread).length;
 
   const allowedQuickCreate = React.useMemo(() => {
-    if (!isEmployee) return QUICK_CREATE_ACTIONS;
-    return QUICK_CREATE_ACTIONS.filter(
+    if (!isEmployee) return VISIBLE_QUICK_CREATE_ACTIONS;
+    return VISIBLE_QUICK_CREATE_ACTIONS.filter(
       (a) => a.id === 'new_invoice' || a.id === 'receive_payment'
     );
   }, [isEmployee]);
@@ -124,19 +118,22 @@ export function Topbar({
     onOpenQuickCreate(id);
   };
 
-  const handleSwitchDemoAccount = (accountId: string) => {
-    const nextRoute = switchDemoAccount(accountId);
-    const nextAcc =
-      [...DEMO_ACCOUNTS, ...FUTURE_DEMO_ROLES].find((a) => a.id === accountId) ??
-      DEMO_ACCOUNTS[0];
-    pushToast(`Switched to ${nextAcc.name}`, `${nextAcc.roleLabel} · ${nextAcc.territory}`, 'info');
-    router.push(nextRoute);
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } catch (error) {
+      pushToast(
+        'Logout failed',
+        error instanceof Error ? error.message : 'The server could not revoke this session.',
+        'warning'
+      );
+    } finally {
+      router.replace('/login');
+    }
   };
 
-  const handleLogout = () => {
-    logout();
-    router.push('/login');
-  };
+  if (!currentUser) return null;
+  const activeUser = currentUser;
 
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b bg-card/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-card/85 lg:px-6">
@@ -178,7 +175,7 @@ export function Topbar({
         </nav>
       </div>
 
-      {/* Right: Global Search, FY, Quick Create, Bell, Theme, Profile/Demo Switcher */}
+      {/* Right: Global Search, FY, Quick Create, Bell, Theme, Profile */}
       <div className="flex items-center gap-2">
         {/* Global Search + OS-specific Shortcut */}
         <Button
@@ -319,7 +316,7 @@ export function Topbar({
           {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
         </Button>
 
-        {/* Profile & Change Demo Account Menu */}
+        {/* Profile and session controls */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm" className="h-8 gap-2 pl-1.5 pr-2.5">
@@ -336,7 +333,7 @@ export function Topbar({
             <DropdownMenuLabel className="space-y-1 normal-case tracking-normal">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-foreground">{activeUser.name}</span>
-                <Badge variant="gold">Demo Mode</Badge>
+                <Badge variant="outline">{activeUser.roleLabel}</Badge>
               </div>
               <p className="text-[11px] font-normal text-muted-foreground">
                 {activeUser.employeeId} · {activeUser.territory}
@@ -354,48 +351,19 @@ export function Topbar({
             )}
 
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>Change Demo Account</DropdownMenuLabel>
-            {DEMO_ACCOUNTS.map((acc) => (
-              <DropdownMenuItem
-                key={acc.id}
-                onClick={() => handleSwitchDemoAccount(acc.id)}
-                className={cn(acc.id === activeUser.id && 'bg-secondary font-semibold text-primary')}
-              >
-                <UserCheck className="h-3.5 w-3.5 shrink-0" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs">
-                    {acc.roleLabel} — {acc.name}
-                  </p>
-                  <p className="truncate text-[10px] text-muted-foreground">
-                    {acc.employeeId} · {acc.territory}
-                  </p>
-                </div>
-              </DropdownMenuItem>
-            ))}
+            <DropdownMenuItem onClick={() => router.push('/sessions')}>
+              <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+              <span>Active sessions</span>
+            </DropdownMenuItem>
 
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>Prepared Future Roles (Preview)</DropdownMenuLabel>
-            {FUTURE_DEMO_ROLES.slice(0, 6).map((acc) => (
-              <DropdownMenuItem
-                key={acc.id}
-                onClick={() => handleSwitchDemoAccount(acc.id)}
-                className={cn(acc.id === activeUser.id && 'bg-secondary font-semibold text-primary')}
-              >
-                <UserCheck className="h-3.5 w-3.5 shrink-0 opacity-70" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs">{acc.roleLabel}</p>
-                  <p className="truncate text-[10px] text-muted-foreground">Role preview</p>
-                </div>
-              </DropdownMenuItem>
-            ))}
-
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={handleLogout}
               className="text-red-600 focus:text-red-600 dark:text-red-400"
             >
               <LogOut className="h-3.5 w-3.5 shrink-0" />
-              <span>Logout to /login</span>
+              <span>Sign out</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

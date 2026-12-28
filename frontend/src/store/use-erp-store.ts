@@ -2,11 +2,12 @@
 
 import { create } from 'zustand';
 import {
+  ALL_ROLE_DEFINITIONS,
   DEMO_ACCOUNTS,
-  findDemoAccountByIdentifier,
   getDefaultRouteForRole,
   getDemoAccountById,
 } from '@/constants/roles';
+import { ApiError, ApiUser, apiClient } from '@/services/api-client';
 import {
   INITIAL_APPROVAL_POLICIES,
   INITIAL_APPROVAL_REQUESTS,
@@ -72,7 +73,7 @@ import {
   DealerLedgerSourceTxn,
   DealerRecord,
 } from '@/types/dealers';
-import { CanonicalRole, DemoAccount, MockAuthSession } from '@/types/auth';
+import { CanonicalRole, DemoAccount } from '@/types/auth';
 import {
   DashboardFilters,
   EmployeeTransactionEntry,
@@ -124,8 +125,6 @@ export interface ToastNotice {
   tone: 'success' | 'warning' | 'info';
 }
 
-const SESSION_STORAGE_KEY = 'msr_erp_demo_session_v1';
-
 const DEFAULT_FILTERS: DashboardFilters = {
   datePreset: 'this_month',
   customFrom: '2026-12-01',
@@ -166,35 +165,30 @@ function mapCanonicalRoleToDashboardRole(role: CanonicalRole): RoleKey {
   }
 }
 
-function persistSession(session: MockAuthSession | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
-    window.localStorage.removeItem(SESSION_STORAGE_KEY);
-    if (!session) return;
-    const raw = JSON.stringify(session);
-    window.sessionStorage.setItem(SESSION_STORAGE_KEY, raw);
-    if (session.rememberMe) {
-      window.localStorage.setItem(SESSION_STORAGE_KEY, raw);
-    }
-  } catch {
-    // Ignore storage errors in restricted environments
-  }
-}
-
-function readPersistedSession(): MockAuthSession | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw =
-      window.sessionStorage.getItem(SESSION_STORAGE_KEY) ??
-      window.localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as MockAuthSession;
-    if (!parsed?.accountId) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+function toDemoAccount(user: ApiUser): DemoAccount {
+  const definition = ALL_ROLE_DEFINITIONS.find((item) => item.role === user.role);
+  const nameParts = user.name.trim().split(/\s+/).filter(Boolean);
+  const initials = nameParts.slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+  return {
+    id: user.id,
+    employeeId: user.employeeId ?? user.id,
+    email: user.email,
+    name: user.name,
+    initials: initials || 'U',
+    role: user.role,
+    roleLabel: definition?.label ?? user.role.replaceAll('_', ' '),
+    designation: user.designation ?? definition?.label ?? '',
+    territory: user.territory ?? '',
+    reportingManager: user.reportingManagerId ?? '',
+    phone: user.mobile ?? '',
+    joiningDate: user.createdAt.slice(0, 10),
+    branch: user.branch ?? '',
+    dashboardImplemented: definition?.dashboardImplemented ?? false,
+    defaultRoute: getDefaultRouteForRole(user.role),
+    scopeSummary: 'Access and data scope are enforced by the MSR AROMA API.',
+    permissions: user.permissions ?? [],
+    mustChangePassword: user.mustChangePassword,
+  };
 }
 
 function getDemoTimeStamp(): { date: string; time: string } {
@@ -215,7 +209,7 @@ interface ErpStoreState {
   theme: 'light' | 'dark';
   financialYear: string;
 
-  // Mock Auth & Session
+  // Authentication state. Access tokens are held only by the API client in memory.
   hydrated: boolean;
   isAuthenticated: boolean;
   currentUser: DemoAccount | null;
@@ -263,15 +257,17 @@ interface ErpStoreState {
   documents: DocumentRecord[];
 
   // Auth Actions
-  hydrateSession: () => void;
-  loginAsDemoAccount: (accountId: string, rememberMe?: boolean) => string;
+  hydrateSession: () => Promise<void>;
+  acceptApiUser: (user: ApiUser) => void;
   loginWithCredentials: (
     identifier: string,
     passwordAttempt: string,
     rememberMe?: boolean
-  ) => { ok: true; redirectTo: string } | { ok: false; error: string };
-  logout: () => void;
-  switchDemoAccount: (accountId: string) => string;
+  ) => Promise<
+    | { ok: true; redirectTo: string; mfaRequired?: boolean; setupRequired?: boolean; challengeToken?: string }
+    | { ok: false; error: string }
+  >;
+  logout: () => Promise<void>;
 
   // UI Actions
   toggleSidebar: () => void;
@@ -279,7 +275,6 @@ interface ErpStoreState {
   setCommandOpen: (open: boolean) => void;
   toggleTheme: () => void;
   setFinancialYear: (fy: string) => void;
-  setRole: (role: RoleKey) => void;
   updateFilters: (patch: Partial<DashboardFilters>) => void;
   resetFilters: () => void;
   decideApproval: (id: string, decision: 'approved' | 'rejected') => void;
@@ -433,29 +428,23 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
   auditRecords: INITIAL_AUDIT_RECORDS,
   documents: INITIAL_DOCUMENTS,
 
-  hydrateSession: () => {
-    const existing = readPersistedSession();
-    if (!existing) {
+  hydrateSession: async () => {
+    try {
+      const user = await apiClient.restoreSession();
+      if (user) get().acceptApiUser(user);
+      else set({ hydrated: true, isAuthenticated: false, currentUser: null });
+    } catch (error) {
       set({ hydrated: true, isAuthenticated: false, currentUser: null });
-      return;
+      get().pushToast(
+        'Authentication service unavailable',
+        error instanceof Error ? error.message : 'The API could not restore your session.',
+        'warning'
+      );
     }
-    const account = getDemoAccountById(existing.accountId);
-    set({
-      hydrated: true,
-      isAuthenticated: true,
-      currentUser: account,
-      role: mapCanonicalRoleToDashboardRole(account.role),
-    });
   },
 
-  loginAsDemoAccount: (accountId, rememberMe = true) => {
-    const account = getDemoAccountById(accountId);
-    persistSession({
-      accountId: account.id,
-      role: account.role,
-      loggedInAt: new Date().toISOString(),
-      rememberMe,
-    });
+  acceptApiUser: (user) => {
+    const account = toDemoAccount(user);
     set({
       hydrated: true,
       isAuthenticated: true,
@@ -463,42 +452,44 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
       role: mapCanonicalRoleToDashboardRole(account.role),
       filters: DEFAULT_FILTERS,
     });
-    return getDefaultRouteForRole(account.role);
   },
 
-  loginWithCredentials: (identifier, passwordAttempt, rememberMe = false) => {
-    const account = findDemoAccountByIdentifier(identifier);
-    if (!account) {
+  loginWithCredentials: async (identifier, passwordAttempt, rememberMe = false) => {
+    try {
+      const result = await apiClient.login(identifier, passwordAttempt, rememberMe);
+      if (result.mfaRequired && result.challengeToken) {
+        return {
+          ok: true,
+          redirectTo: '',
+          mfaRequired: true,
+          setupRequired: result.setupRequired === true,
+          challengeToken: result.challengeToken,
+        };
+      }
+      if (!result.accessToken) return { ok: false, error: 'The API did not return an authenticated session.' };
+      const user = await apiClient.me();
+      get().acceptApiUser(user);
+      const redirectTo = user.mustChangePassword ? '/change-password' : getDefaultRouteForRole(user.role);
+      return { ok: true, redirectTo };
+    } catch (error) {
       return {
         ok: false,
-        error:
-          'Account not found. Try founder@msraroma.in, admin@msraroma.in, ramesh.k@msraroma.in (MSR-EMP-104), or priya.k@msraroma.in (MSR-EMP-108).',
+        error: error instanceof ApiError ? error.message : 'Could not reach the authentication service.',
       };
     }
-    const trimmedPassword = passwordAttempt.trim();
-    if (trimmedPassword.length < 4 || trimmedPassword.toLowerCase() === 'wrong') {
-      return {
-        ok: false,
-        error:
-          'Invalid demo password. Enter any 4+ character demo passphrase (e.g. demo1234) or use the Demo Account Selector.',
-      };
+  },
+
+  logout: async () => {
+    try {
+      await apiClient.logout();
+    } finally {
+      set({
+        isAuthenticated: false,
+        currentUser: null,
+        role: 'founder_admin',
+        filters: DEFAULT_FILTERS,
+      });
     }
-    const redirectTo = get().loginAsDemoAccount(account.id, rememberMe);
-    return { ok: true, redirectTo };
-  },
-
-  logout: () => {
-    persistSession(null);
-    set({
-      isAuthenticated: false,
-      currentUser: null,
-      role: 'founder_admin',
-      filters: DEFAULT_FILTERS,
-    });
-  },
-
-  switchDemoAccount: (accountId) => {
-    return get().loginAsDemoAccount(accountId, true);
   },
 
   toggleSidebar: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
@@ -513,18 +504,6 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
       return { theme: next };
     }),
   setFinancialYear: (financialYear) => set({ financialYear }),
-  setRole: (role) => {
-    const targetAccount =
-      role === 'employee'
-        ? DEMO_ACCOUNTS[2]
-        : role === 'founder_admin'
-        ? DEMO_ACCOUNTS[0]
-        : undefined;
-    set((s) => ({
-      role,
-      currentUser: targetAccount ?? s.currentUser,
-    }));
-  },
   updateFilters: (patch) =>
     set((s) => ({
       filters: {
@@ -1680,7 +1659,8 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
   // =========================================================================
   createEmployeeSubmission: (accountId, input) => {
     const state = get();
-    const account = getDemoAccountById(accountId);
+    const account =
+      state.currentUser?.id === accountId ? state.currentUser : getDemoAccountById(accountId);
     const ts = getDemoTimeStamp();
     const amountPaise = toPaise(input.amount);
     const seq = 2663 + state.approvalRequests.length;
@@ -1913,7 +1893,8 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
 
   updateEmployeeSubmission: (accountId, entryId, patch) => {
     const state = get();
-    const account = getDemoAccountById(accountId);
+    const account =
+      state.currentUser?.id === accountId ? state.currentUser : getDemoAccountById(accountId);
     const ts = getDemoTimeStamp();
     const drafts = state.employeeDraftsByAccount[accountId] ?? [];
     const draftMatch = drafts.find((d) => d.id === entryId);

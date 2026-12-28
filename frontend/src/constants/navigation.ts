@@ -1,42 +1,21 @@
 import {
-  Activity,
-  Award,
-  BadgePercent,
   BarChart3,
-  Bell,
   BookOpen,
   Boxes,
-  Building2,
-  CalendarCheck,
-  CalendarClock,
-  CheckSquare,
   CreditCard,
-  Factory,
-  FileCheck2,
   FileSpreadsheet,
   FileText,
-  FileWarning,
   HandCoins,
   HelpCircle,
-  History,
-  Landmark,
   LayoutDashboard,
   MessageSquare,
   Package,
-  PieChart,
   Receipt,
   ReceiptText,
   RotateCcw,
-  Scale,
   Settings,
-  ShieldCheck,
   ShoppingBag,
-  ShoppingCart,
-  Truck,
-  UserCog,
   Users,
-  Wallet,
-  Warehouse,
   type LucideIcon,
 } from 'lucide-react';
 import { RolePersona } from '@/types/erp';
@@ -57,94 +36,22 @@ export interface SidebarNavGroup {
 
 export const SIDEBAR_GROUPS: SidebarNavGroup[] = [
   {
-    id: 'overview',
-    title: 'OVERVIEW',
+    id: 'main',
+    title: '',
     items: [
       { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard, category: 'OVERVIEW' },
-      { label: 'Approval Centre', href: '/approvals', icon: CheckSquare, badgeCount: 9, category: 'OVERVIEW' },
-      { label: 'Notifications', href: '/notifications', icon: Bell, badgeCount: 4, category: 'OVERVIEW' },
-    ],
-  },
-  {
-    id: 'sales',
-    title: 'SALES',
-    items: [
-      { label: 'Dealers & Customers', href: '/dealers', icon: Users, category: 'SALES' },
-      { label: 'Sales Orders', href: '/sales-orders', icon: ShoppingCart, category: 'SALES' },
-      { label: 'Sales Invoices', href: '/sales-invoices', icon: ReceiptText, category: 'SALES' },
-      { label: 'Sales Returns', href: '/sales-returns', icon: RotateCcw, category: 'SALES' },
-      { label: 'Schemes & Discounts', href: '/schemes', icon: BadgePercent, category: 'SALES' },
-    ],
-  },
-  {
-    id: 'finance',
-    title: 'FINANCE',
-    items: [
+      { label: 'Dealers', href: '/dealers', icon: Users, category: 'SALES' },
+      { label: 'Sales & Invoices', href: '/sales-invoices', icon: ReceiptText, category: 'SALES' },
       { label: 'Receive Payments', href: '/receive-payments', icon: HandCoins, category: 'FINANCE' },
       { label: 'Outstanding Balances', href: '/outstanding', icon: CreditCard, category: 'FINANCE' },
       { label: 'Account Ledger', href: '/ledger', icon: BookOpen, category: 'FINANCE' },
-      { label: 'Accounting', href: '/accounting', icon: Landmark, category: 'FINANCE' },
-      { label: 'Expenses', href: '/expenses', icon: Receipt, category: 'FINANCE' },
-    ],
-  },
-  {
-    id: 'operations',
-    title: 'OPERATIONS',
-    items: [
+      { label: 'Sales Returns', href: '/sales-returns', icon: RotateCcw, category: 'SALES' },
       { label: 'Products & SKU', href: '/products', icon: Package, category: 'OPERATIONS' },
       { label: 'Inventory', href: '/inventory', icon: Boxes, category: 'OPERATIONS' },
-      { label: 'Warehouses', href: '/warehouses', icon: Warehouse, category: 'OPERATIONS' },
-      { label: 'Purchases', href: '/purchases', icon: ShoppingBag, category: 'OPERATIONS' },
-      { label: 'Suppliers', href: '/suppliers', icon: Building2, category: 'OPERATIONS' },
-      { label: 'Manufacturing', href: '/manufacturing', icon: Factory, category: 'OPERATIONS' },
-      { label: 'Dispatch', href: '/dispatch', icon: Truck, category: 'OPERATIONS' },
-    ],
-  },
-  {
-    id: 'people',
-    title: 'PEOPLE',
-    items: [
       { label: 'Employees', href: '/employees', icon: Users, category: 'PEOPLE' },
-      { label: 'Attendance', href: '/attendance', icon: CalendarCheck, category: 'PEOPLE' },
-      { label: 'Leave Management', href: '/leave', icon: CalendarClock, category: 'PEOPLE' },
-      { label: 'Payroll', href: '/payroll', icon: Wallet, category: 'PEOPLE' },
-      { label: 'Performance', href: '/performance', icon: Award, category: 'PEOPLE' },
-    ],
-  },
-  {
-    id: 'taxation',
-    title: 'TAXATION',
-    items: [
-      { label: 'GST Dashboard', href: '/gst', icon: Scale, category: 'TAXATION' },
-      { label: 'GST Reconciliation', href: '/gst-reconciliation', icon: FileWarning, category: 'TAXATION' },
-      { label: 'CA Portal', href: '/ca-portal', icon: ShieldCheck, category: 'TAXATION' },
-      { label: 'Filing Records', href: '/filing-records', icon: FileCheck2, category: 'TAXATION' },
-    ],
-  },
-  {
-    id: 'analytics',
-    title: 'ANALYTICS',
-    items: [
       { label: 'Reports', href: '/reports', icon: FileSpreadsheet, category: 'ANALYTICS' },
-      { label: 'Business Intelligence', href: '/bi', icon: PieChart, category: 'ANALYTICS' },
-    ],
-  },
-  {
-    id: 'communication',
-    title: 'COMMUNICATION',
-    items: [
       { label: 'WhatsApp', href: '/whatsapp', icon: MessageSquare, category: 'COMMUNICATION' },
-      { label: 'Payment Reminders', href: '/reminders', icon: Activity, category: 'COMMUNICATION' },
-    ],
-  },
-  {
-    id: 'system',
-    title: 'SYSTEM',
-    items: [
-      { label: 'User Management', href: '/users', icon: UserCog, category: 'SYSTEM' },
-      { label: 'Approval Policies', href: '/settings/approvals', icon: ShieldCheck, category: 'SYSTEM' },
       { label: 'Settings', href: '/settings', icon: Settings, category: 'SYSTEM' },
-      { label: 'Audit Logs', href: '/audit-logs', icon: History, category: 'SYSTEM' },
       { label: 'User Guide', href: '/user-guide', icon: HelpCircle, category: 'SYSTEM' },
     ],
   },
@@ -161,12 +68,17 @@ export const QUICK_CREATE_ACTIONS = [
   { id: 'add_expense', label: 'Add Expense', href: '/expenses', icon: Receipt, description: 'Submit freight, fuel, or display claim' },
 ] as const;
 
+// Keep the underlying action definitions for existing workflows; expose only
+// actions belonging to the requested navigation modules in global menus.
+export const VISIBLE_QUICK_CREATE_ACTIONS = QUICK_CREATE_ACTIONS.filter(
+  (action) => action.id !== 'purchase_order' && action.id !== 'add_expense'
+);
+
 export const QUICK_ACTION_LINKS = [
   { label: 'Create invoice', href: '/sales-invoices', icon: ReceiptText },
   { label: 'Receive payment', href: '/receive-payments', icon: HandCoins },
   { label: 'Add dealer', href: '/dealers', icon: Users },
   { label: 'View ledger', href: '/ledger', icon: BookOpen },
-  { label: 'Create purchase', href: '/purchases', icon: ShoppingBag },
   { label: 'View reports', href: '/reports', icon: BarChart3 },
 ] as const;
 

@@ -31,11 +31,7 @@ export interface DemoAccount {
   dashboardImplemented: boolean;
   defaultRoute: string;
   scopeSummary: string;
+  permissions?: string[];
+  mustChangePassword?: boolean;
 }
 
-export interface MockAuthSession {
-  accountId: string;
-  role: CanonicalRole;
-  loggedInAt: string;
-  rememberMe: boolean;
-}

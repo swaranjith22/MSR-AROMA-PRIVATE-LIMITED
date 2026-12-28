@@ -25,11 +25,12 @@ import { formatPaiseINR } from '@/lib/money';
 import { getApplicableSkuPrice, getDealerPricingTier } from '@/services/product.service';
 import { useErpStore } from '@/store/use-erp-store';
 import { DealerPricingTier } from '@/types/products';
+import { LiveProductCatalogue } from '@/components/products/live-product-catalogue';
 
 type PriceCategory = 'MRP' | 'Standard Selling Price' | 'Super Stockist Price' | 'Distributor Price' | 'Retailer Price';
 type UpdateMode = 'percentage_increase' | 'percentage_decrease' | 'fixed_increase' | 'fixed_decrease';
 
-export default function ProductPricingPage() {
+function ProductPricingPrototypePage() {
   const currentUser = useErpStore((s) => s.currentUser);
   const products = useErpStore((s) => s.products);
   const skus = useErpStore((s) => s.skus);
@@ -142,3 +143,5 @@ export default function ProductPricingPage() {
     </div>
   );
 }
+
+export default function ProductPricingPage() { void ProductPricingPrototypePage; return <LiveProductCatalogue />; }

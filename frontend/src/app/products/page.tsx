@@ -42,6 +42,7 @@ import { getAvailableStock, getSkuStockStatus } from '@/services/product.service
 import { useErpStore } from '@/store/use-erp-store';
 import { PRODUCT_CATEGORIES } from '@/data/mock-products-data';
 import { InventoryType, ProductRecord, SkuRecord } from '@/types/products';
+import { LiveProductCatalogue } from '@/components/products/live-product-catalogue';
 
 type ViewMode = 'table' | 'grid' | 'sku';
 
@@ -64,7 +65,7 @@ const EMPTY_PRODUCT: Omit<ProductRecord, 'id' | 'createdAt' | 'updatedAt' | 'tra
   },
 };
 
-export default function ProductsPage() {
+function ProductPrototypePage() {
   const currentUser = useErpStore((s) => s.currentUser);
   const products = useErpStore((s) => s.products);
   const skus = useErpStore((s) => s.skus);
@@ -279,4 +280,9 @@ export default function ProductsPage() {
       </Dialog>
     </div>
   );
+}
+
+export default function ProductsPage() {
+  void ProductPrototypePage;
+  return <LiveProductCatalogue />;
 }

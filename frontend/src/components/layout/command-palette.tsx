@@ -5,8 +5,8 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, Plus, Search } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { ALL_SIDEBAR_ITEMS, QUICK_CREATE_ACTIONS } from '@/constants/navigation';
-import { DEMO_ACCOUNTS, EMPLOYEE_SIDEBAR_ITEMS } from '@/constants/roles';
+import { ALL_SIDEBAR_ITEMS, VISIBLE_QUICK_CREATE_ACTIONS } from '@/constants/navigation';
+import { canAccessRoute, EMPLOYEE_SIDEBAR_ITEMS } from '@/constants/roles';
 import {
   BASE_PRODUCT_SALES,
   BASE_RECENT_TRANSACTIONS,
@@ -26,12 +26,9 @@ export function CommandPalette({
   const setOpen = useErpStore((s) => s.setCommandOpen);
   const currentUser = useErpStore((s) => s.currentUser);
   const dealersList = useErpStore((s) => s.dealers);
-  const approvalRequests = useErpStore((s) => s.approvalRequests);
-  const employeeDraftsByAccount = useErpStore((s) => s.employeeDraftsByAccount);
   const [query, setQuery] = React.useState('');
 
-  const activeUser = currentUser ?? DEMO_ACCOUNTS[0];
-  const isEmployee = activeUser.role === 'SALES_EMPLOYEE';
+  const isEmployee = currentUser?.role === 'SALES_EMPLOYEE';
 
   React.useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -64,10 +61,13 @@ export function CommandPalette({
     }
 
     return ALL_SIDEBAR_ITEMS.filter((item) => {
-      if (activeUser.role === 'ADMIN' && item.href === '/users') return false;
+      if (!currentUser || !canAccessRoute(currentUser.role, item.href, currentUser.permissions ?? [])) return false;
+      if (item.href === '/users' && !currentUser?.permissions?.includes('users:VIEW')) return false;
+      if (item.href === '/roles' && !currentUser?.permissions?.includes('roles:VIEW')) return false;
+      if (item.href === '/audit-logs' && !currentUser?.permissions?.includes('audit_logs:VIEW')) return false;
       if (
-        activeUser.role !== 'SUPER_ADMIN' &&
-        activeUser.role !== 'ADMIN' &&
+        currentUser?.role !== 'SUPER_ADMIN' &&
+        currentUser?.role !== 'ADMIN' &&
         item.href === '/settings/approvals'
       ) {
         return false;
@@ -78,9 +78,9 @@ export function CommandPalette({
         item.category.toLowerCase().includes(q)
       );
     }).slice(0, 6);
-  }, [activeUser.role, isEmployee, q]);
+  }, [currentUser, isEmployee, q]);
 
-  const quickActions = QUICK_CREATE_ACTIONS.filter((a) => {
+  const quickActions = VISIBLE_QUICK_CREATE_ACTIONS.filter((a) => {
     if (isEmployee && a.id !== 'new_invoice' && a.id !== 'receive_payment') return false;
     return !q || a.label.toLowerCase().includes(q) || a.description.toLowerCase().includes(q);
   }).slice(0, 4);
@@ -100,55 +100,9 @@ export function CommandPalette({
 
   const transactions = React.useMemo(() => {
     if (!q) return [];
-    if (isEmployee) {
-      const empReqs = approvalRequests.filter((r) => r.submittedByAccountId === activeUser.id);
-      const empDrafts = employeeDraftsByAccount[activeUser.id] ?? [];
-      const combined = [
-        ...empReqs.map((r) => ({
-          id: r.id,
-          txnId: r.requestId,
-          dealer: r.dealerOrSupplierName,
-          type: r.requestTypeLabel,
-          amount: r.amountPaise / 100,
-          href: `/employee/submissions?requestId=${r.requestId}`,
-        })),
-        ...empDrafts.map((d) => ({
-          id: d.id,
-          txnId: d.txnId,
-          dealer: d.dealerName,
-          type: d.type,
-          amount: d.amount,
-          href: '/employee/submissions',
-        })),
-      ];
-      return combined
-        .filter(
-          (t) =>
-            t.txnId.toLowerCase().includes(q) ||
-            t.dealer.toLowerCase().includes(q) ||
-            t.type.toLowerCase().includes(q)
-        )
-        .slice(0, 4);
-    }
+    if (isEmployee) return [];
 
-    return [
-      ...approvalRequests
-        .filter(
-          (r) =>
-            r.requestId.toLowerCase().includes(q) ||
-            r.dealerOrSupplierName.toLowerCase().includes(q) ||
-            r.submittedByName.toLowerCase().includes(q)
-        )
-        .slice(0, 3)
-        .map((r) => ({
-          id: r.id,
-          txnId: r.requestId,
-          dealer: r.dealerOrSupplierName,
-          type: `${r.requestTypeLabel} (${r.status})`,
-          amount: r.amountPaise / 100,
-          href: `/approvals?requestId=${r.requestId}`,
-        })),
-      ...BASE_RECENT_TRANSACTIONS.filter(
+    return BASE_RECENT_TRANSACTIONS.filter(
         (t) =>
           t.txnId.toLowerCase().includes(q) ||
           t.dealer.toLowerCase().includes(q) ||
@@ -162,9 +116,8 @@ export function CommandPalette({
           type: t.type,
           amount: t.amount,
           href: '/sales-invoices',
-        })),
-    ].slice(0, 5);
-  }, [activeUser.id, approvalRequests, employeeDraftsByAccount, isEmployee, q]);
+        })).slice(0, 5);
+  }, [isEmployee, q]);
 
   const products = q
     ? BASE_PRODUCT_SALES.filter(
@@ -192,7 +145,7 @@ export function CommandPalette({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               isEmployee
-                ? 'Search your assigned dealers, submissions (INV-2659), spice SKUs, or actions...'
+                ? 'Search your assigned dealers, spice SKUs, or actions...'
                 : 'Search modules, dealers, invoices (INV-2658), spices (Chilli Powder), or actions...'
             }
             className="border-0 shadow-none focus-visible:ring-0 px-0 h-8 text-sm"

@@ -236,7 +236,7 @@ export function getEmployeeDashboardSnapshot(
   skuProductFilter: string,
   skuPackFilter: SpicePackSize | 'All'
 ): EmployeeDashboardSnapshot {
-  const account = DEMO_ACCOUNTS.find((a) => a.id === accountId) ?? DEMO_ACCOUNTS[2];
+  const account = DEMO_ACCOUNTS.find((a) => a.id === accountId);
   const assignedDealers = ASSIGNED_DEALERS.filter((d) => d.employeeAccountId === accountId);
 
   const inRangeEntries = entriesForEmployee.filter((e) =>
@@ -364,7 +364,7 @@ export function getEmployeeDashboardSnapshot(
   });
 
   // Target & Performance (Dec 2026 demo calendar: 27 working days, 21 elapsed, 6 remaining)
-  const monthlyTarget = account.monthlyTarget ?? 50000;
+  const monthlyTarget = account?.monthlyTarget ?? 0;
   const monthlyTargetPaise = toPaise(monthlyTarget);
   const rawPct =
     monthlyTargetPaise > 0

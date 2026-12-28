@@ -41,7 +41,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (!canAccessRoute(currentUser.role, pathname)) {
+    // The login page must be allowed to display newly issued MFA recovery
+    // codes before it redirects a first-time user to change their password.
+    if (currentUser.mustChangePassword && pathname !== '/change-password' && pathname !== '/login') {
+      router.replace('/change-password');
+      return;
+    }
+
+    if (!canAccessRoute(currentUser.role, pathname, currentUser.permissions ?? [])) {
       const encoded = encodeURIComponent(pathname);
       router.replace(`/unauthorized?from=${encoded}`);
     }
@@ -61,13 +68,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="min-h-screen flex flex-col items-center justify-center bg-background text-foreground gap-3">
         <MsrMonogram className="h-10 w-10" />
         <p className="text-xs font-medium text-muted-foreground">
-          Checking prototype session...
+          Restoring secure session...
         </p>
       </div>
     );
   }
 
-  if (!canAccessRoute(currentUser.role, pathname)) {
+  if (
+    (currentUser.mustChangePassword && pathname !== '/change-password') ||
+    !canAccessRoute(currentUser.role, pathname, currentUser.permissions ?? [])
+  ) {
     return null;
   }
 

@@ -6,7 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { SIDEBAR_GROUPS } from '@/constants/navigation';
-import { DEMO_ACCOUNTS, EMPLOYEE_SIDEBAR_ITEMS } from '@/constants/roles';
+import { canAccessRoute, EMPLOYEE_SIDEBAR_ITEMS } from '@/constants/roles';
 import { useErpStore } from '@/store/use-erp-store';
 import { cn } from '@/lib/utils';
 import { MsrMonogram } from '@/components/shared/msr-monogram';
@@ -24,23 +24,22 @@ export function Sidebar() {
   const notifications = useErpStore((s) => s.notifications);
   const employeeDraftsByAccount = useErpStore((s) => s.employeeDraftsByAccount);
 
-  const activeUser = currentUser ?? DEMO_ACCOUNTS[0];
-  const isEmployee = activeUser.role === 'SALES_EMPLOYEE';
+  const isEmployee = currentUser?.role === 'SALES_EMPLOYEE';
 
   const pendingApprovalsCount = approvalRequests.filter(
     (r) => r.status === 'Pending' || r.status === 'Resubmitted'
   ).length;
   const unreadNotificationsCount = notifications.filter((n) => {
     if (!n.unread) return false;
-    return isEmployee ? n.audience === activeUser.id : n.audience === 'admin';
+    return isEmployee ? n.audience === currentUser?.id : n.audience === 'admin';
   }).length;
 
   const employeePendingSubmissions =
     approvalRequests.filter(
       (r) =>
-        r.submittedByAccountId === activeUser.id &&
+        r.submittedByAccountId === currentUser?.id &&
         (r.status === 'Pending' || r.status === 'Rejected' || r.status === 'Resubmitted')
-    ).length + (employeeDraftsByAccount[activeUser.id]?.length ?? 0);
+    ).length + (employeeDraftsByAccount[currentUser?.id ?? '']?.length ?? 0);
 
   const [openGroups, setOpenGroups] = React.useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
@@ -56,20 +55,29 @@ export function Sidebar() {
     setOpenGroups((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const handleLogout = () => {
-    logout();
-    setMobileOpen(false);
-    router.push('/login');
+  const handleLogout = async () => {
+    try {
+      await logout();
+    } finally {
+      setMobileOpen(false);
+      router.replace('/login');
+    }
   };
 
   const visibleAdminGroups = React.useMemo(() => {
     return SIDEBAR_GROUPS.map((group) => ({
       ...group,
       items: group.items.filter((item) => {
-        if (activeUser.role === 'ADMIN' && item.href === '/users') return false;
+        if (!currentUser || !canAccessRoute(currentUser.role, item.href, currentUser.permissions ?? [])) return false;
+        if (item.href === '/users' && !currentUser?.permissions?.includes('users:VIEW')) return false;
         if (
-          activeUser.role !== 'SUPER_ADMIN' &&
-          activeUser.role !== 'ADMIN' &&
+          item.href === '/audit-logs' &&
+          !currentUser?.permissions?.includes('audit_logs:VIEW')
+        ) return false;
+        if (item.href === '/roles' && !currentUser?.permissions?.includes('roles:VIEW')) return false;
+        if (
+          currentUser?.role !== 'SUPER_ADMIN' &&
+          currentUser?.role !== 'ADMIN' &&
           item.href === '/settings/approvals'
         ) {
           return false;
@@ -77,7 +85,10 @@ export function Sidebar() {
         return true;
       }),
     })).filter((g) => g.items.length > 0);
-  }, [activeUser.role]);
+  }, [currentUser]);
+
+  if (!currentUser) return null;
+  const activeUser = currentUser;
 
   const renderSidebarBody = (isMobileDrawer = false) => {
     const isCompact = collapsed && !isMobileDrawer;
@@ -224,7 +235,7 @@ export function Sidebar() {
 
               return (
                 <div key={group.id} className="space-y-1">
-                  {!isCompact ? (
+                  {!group.title ? null : !isCompact ? (
                     <button
                       type="button"
                       onClick={() => toggleGroup(group.id)}
@@ -254,7 +265,8 @@ export function Sidebar() {
                           const Icon = item.icon;
                           const active =
                             pathname === item.href ||
-                            (item.href === '/dashboard' && pathname === '/');
+                            (item.href === '/dashboard' && pathname === '/') ||
+                            pathname.startsWith(`${item.href}/`);
 
                           const dynamicBadge =
                             item.href === '/approvals'

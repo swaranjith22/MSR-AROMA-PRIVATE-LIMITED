@@ -6,7 +6,6 @@ import { Bell, CheckCheck, ExternalLink } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { DEMO_ACCOUNTS } from '@/constants/roles';
 import { useErpStore } from '@/store/use-erp-store';
 import { cn } from '@/lib/utils';
 
@@ -17,15 +16,14 @@ export default function NotificationsPage() {
   const markAllNotificationsRead = useErpStore((s) => s.markAllNotificationsRead);
   const markNotificationRead = useErpStore((s) => s.markNotificationRead);
 
-  const activeUser = currentUser ?? DEMO_ACCOUNTS[0];
-  const isEmployee = activeUser.role === 'SALES_EMPLOYEE';
+  const isEmployee = currentUser?.role === 'SALES_EMPLOYEE';
 
   const visibleNotifications = React.useMemo(
     () =>
       notifications.filter((n) =>
-        isEmployee ? n.audience === activeUser.id : n.audience === 'admin'
+        isEmployee ? n.audience === currentUser?.id : n.audience === 'admin'
       ),
-    [activeUser.id, isEmployee, notifications]
+    [currentUser?.id, isEmployee, notifications]
   );
 
   const unreadCount = visibleNotifications.filter((n) => n.unread).length;
@@ -45,8 +43,8 @@ export default function NotificationsPage() {
           </h1>
           <p className="text-sm text-muted-foreground">
             {isEmployee
-              ? `Real-time approval decisions, rejections & quota alerts for ${activeUser.name}.`
-              : 'Real-time approval queue requests, cheque clearances, resubmissions & stock alerts.'}
+              ? `Prototype approval decisions, rejections & quota alerts for ${currentUser?.name ?? 'your account'}.`
+              : 'Prototype approval queue requests, cheque clearances, resubmissions & stock alerts.'}
           </p>
         </div>
 

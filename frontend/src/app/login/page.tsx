@@ -12,12 +12,9 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Lock,
   Moon,
   ShieldCheck,
-  Sparkles,
   Sun,
-  UserCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -33,22 +30,20 @@ import {
 } from '@/components/ui/dialog';
 import { MsrMonogram } from '@/components/shared/msr-monogram';
 import {
-  ALL_ROLE_DEFINITIONS,
-  DEMO_ACCOUNTS,
-  FUTURE_DEMO_ROLES,
   getDefaultRouteForRole,
 } from '@/constants/roles';
 import { useErpStore } from '@/store/use-erp-store';
 import { cn } from '@/lib/utils';
+import { ApiError, apiClient } from '@/services/api-client';
 
 const loginSchema = z.object({
   identifier: z
     .string()
     .trim()
-    .min(3, 'Enter your work Email or Employee ID (e.g., founder@msraroma.in or MSR-EMP-104).'),
+    .min(3, 'Enter your email or employee ID.'),
   password: z
     .string()
-    .min(4, 'Enter a 4+ character demo password (e.g., demo1234).'),
+    .min(1, 'Enter your password.'),
   rememberMe: z.boolean().default(true),
 });
 
@@ -84,43 +79,63 @@ function SpiceBotanicalMotif() {
 export default function LoginPage() {
   const router = useRouter();
   const isAuthenticated = useErpStore((s) => s.isAuthenticated);
+  const hydrated = useErpStore((s) => s.hydrated);
   const currentUser = useErpStore((s) => s.currentUser);
   const theme = useErpStore((s) => s.theme);
   const toggleTheme = useErpStore((s) => s.toggleTheme);
   const loginWithCredentials = useErpStore((s) => s.loginWithCredentials);
-  const loginAsDemoAccount = useErpStore((s) => s.loginAsDemoAccount);
+  const acceptApiUser = useErpStore((s) => s.acceptApiUser);
   const pushToast = useErpStore((s) => s.pushToast);
 
   const [showPassword, setShowPassword] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = React.useState(false);
-  const [showFutureRoles, setShowFutureRoles] = React.useState(false);
-  const [loadingAccountId, setLoadingAccountId] = React.useState<string | null>(null);
+  const [mfaChallenge, setMfaChallenge] = React.useState<string | null>(null);
+  const [mfaSetupRequired, setMfaSetupRequired] = React.useState(false);
+  const [mfaSecret, setMfaSecret] = React.useState('');
+  const [mfaCode, setMfaCode] = React.useState('');
+  const [mfaBusy, setMfaBusy] = React.useState(false);
+  const [developmentAccounts, setDevelopmentAccounts] = React.useState<Array<{ role: string; email: string }>>([]);
+  const [useRecoveryCode, setUseRecoveryCode] = React.useState(false);
+  const [recoveryCodes, setRecoveryCodes] = React.useState<string[]>([]);
+  const [forgotEmail, setForgotEmail] = React.useState('');
+  const [resetToken, setResetToken] = React.useState('');
+  const [newPassword, setNewPassword] = React.useState('');
+  const [forgotMessage, setForgotMessage] = React.useState('');
+  const [forgotBusy, setForgotBusy] = React.useState(false);
 
   const {
     register,
-    handleSubmit,
     setValue,
+    handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
-      identifier: 'founder@msraroma.in',
+      identifier: '',
       password: '',
       rememberMe: true,
     },
   });
 
   React.useEffect(() => {
-    if (isAuthenticated && currentUser) {
-      router.replace(getDefaultRouteForRole(currentUser.role));
+    if (process.env.NODE_ENV !== 'development' || !['localhost', '127.0.0.1'].includes(window.location.hostname)) return;
+    let mounted = true;
+    apiClient.developmentAccounts().then((accounts) => {
+      if (mounted) setDevelopmentAccounts(accounts);
+    }).catch(() => { if (mounted) setDevelopmentAccounts([]); });
+    return () => { mounted = false; };
+  }, []);
+
+  React.useEffect(() => {
+    if (isAuthenticated && currentUser && !mfaChallenge && recoveryCodes.length === 0) {
+      router.replace(currentUser.mustChangePassword ? '/change-password' : getDefaultRouteForRole(currentUser.role));
     }
-  }, [currentUser, isAuthenticated, router]);
+  }, [currentUser, isAuthenticated, mfaChallenge, recoveryCodes.length, router]);
 
   const onSubmit = async (values: LoginFormValues) => {
     setAuthError(null);
-    await new Promise((r) => setTimeout(r, 380));
-    const result = loginWithCredentials(
+    const result = await loginWithCredentials(
       values.identifier,
       values.password,
       values.rememberMe
@@ -129,29 +144,85 @@ export default function LoginPage() {
       setAuthError(result.error);
       return;
     }
-    pushToast('Signed In (Demo Mode)', 'Active session initialized from mock directory.', 'success');
+    if (result.mfaRequired && result.challengeToken) {
+      setMfaChallenge(result.challengeToken);
+      setMfaSetupRequired(result.setupRequired === true);
+      if (result.setupRequired) {
+        try {
+          const setup = await apiClient.setupMfa(result.challengeToken);
+          setMfaSecret(setup.secret);
+        } catch (error) {
+          setAuthError(error instanceof ApiError ? error.message : 'Could not initialize MFA setup.');
+          setMfaChallenge(null);
+        }
+      }
+      return;
+    }
+    pushToast('Signed in', 'Authenticated by the MSR AROMA API.', 'success');
     router.push(result.redirectTo);
   };
 
-  const handleQuickDemoLogin = async (accountId: string) => {
+  const handleMfaSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!mfaChallenge || mfaBusy) return;
+    if (!useRecoveryCode && !/^\d{6}$/.test(mfaCode)) {
+      setAuthError('Authenticator code must be exactly six digits.');
+      return;
+    }
+    setMfaBusy(true);
     setAuthError(null);
-    setLoadingAccountId(accountId);
-    await new Promise((r) => setTimeout(r, 260));
-    const nextRoute = loginAsDemoAccount(accountId, true);
-    const chosen = [...DEMO_ACCOUNTS, ...FUTURE_DEMO_ROLES].find((a) => a.id === accountId);
-    pushToast(
-      `Demo Session · ${chosen?.roleLabel ?? 'User'}`,
-      `Signed in as ${chosen?.name ?? ''} (${chosen?.employeeId ?? ''}).`,
-      'success'
-    );
-    setLoadingAccountId(null);
-    router.push(nextRoute);
+    try {
+      let result;
+      if (useRecoveryCode) {
+        result = await apiClient.recoverMfa(mfaChallenge, mfaCode);
+      } else if (mfaSetupRequired) {
+        result = await apiClient.enableMfa(mfaChallenge, mfaCode);
+      } else {
+        result = await apiClient.verifyMfa(mfaChallenge, mfaCode);
+      }
+      const user = await apiClient.me();
+      acceptApiUser(user);
+      if (result.recoveryCodes?.length) {
+        setRecoveryCodes(result.recoveryCodes);
+        return;
+      }
+      pushToast('MFA verified', 'Your secure session is active.', 'success');
+      router.replace(user.mustChangePassword ? '/change-password' : getDefaultRouteForRole(user.role));
+    } catch (error) {
+      setAuthError(error instanceof ApiError ? error.message : 'Could not verify the authentication code.');
+    } finally {
+      setMfaBusy(false);
+    }
   };
 
-  const handlePrefillAccount = (identifier: string) => {
-    setAuthError(null);
-    setValue('identifier', identifier, { shouldValidate: true });
-    setValue('password', 'demo1234', { shouldValidate: true });
+  const handleForgotPassword = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setForgotBusy(true);
+    setForgotMessage('');
+    try {
+      const result = await apiClient.forgotPassword(forgotEmail);
+      setForgotMessage(result.message);
+      if (result.developmentResetToken) setResetToken(result.developmentResetToken);
+    } catch (error) {
+      setForgotMessage(error instanceof ApiError ? error.message : 'Could not contact the password recovery service.');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const handlePasswordReset = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setForgotBusy(true);
+    try {
+      const result = await apiClient.resetPassword(resetToken, newPassword);
+      setForgotMessage(result.message);
+      setResetToken('');
+      setNewPassword('');
+    } catch (error) {
+      setForgotMessage(error instanceof ApiError ? error.message : 'Could not reset the password.');
+    } finally {
+      setForgotBusy(false);
+    }
   };
 
   return (
@@ -234,8 +305,8 @@ export default function LoginPage() {
         {/* Desktop Theme Switcher */}
         <div className="hidden lg:flex items-center justify-end gap-2 absolute right-6 top-6">
           <Badge variant="gold" className="gap-1">
-            <Sparkles className="h-3 w-3" />
-            Demo Mode Active
+            <ShieldCheck className="h-3 w-3" />
+            Secure sign-in
           </Badge>
           <Button
             variant="outline"
@@ -249,13 +320,13 @@ export default function LoginPage() {
         </div>
 
         <div className="mx-auto w-full max-w-xl space-y-6">
-          {/* Mobile Demo Mode Indicator */}
+          {/* Mobile security indicator */}
           <div className="flex items-center justify-between lg:hidden">
             <Badge variant="gold" className="gap-1">
-              <Sparkles className="h-3 w-3" />
-              Demo Mode Active
+              <ShieldCheck className="h-3 w-3" />
+              Secure sign-in
             </Badge>
-            <span className="text-[11px] text-muted-foreground">No real passwords stored</span>
+            <span className="text-[11px] text-muted-foreground">Protected session</span>
           </div>
 
           {/* Login Heading */}
@@ -264,246 +335,130 @@ export default function LoginPage() {
               Welcome back
             </h2>
             <p className="text-sm text-muted-foreground">
-              Sign in with your MSR Aroma work email or Employee ID, or choose a demo role below.
+              Sign in with your MSR AROMA email or employee ID.
             </p>
           </div>
 
-          {/* Login Form Card */}
           <Card className="p-5 sm:p-6 shadow-elevated">
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-              {authError && (
-                <div
-                  role="alert"
-                  className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 dark:border-red-900/50 dark:bg-red-950/35 px-3 py-2.5 text-xs text-red-700 dark:text-red-300"
-                >
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{authError}</span>
+            {authError && (
+              <div role="alert" className="mb-4 flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-xs text-red-700 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{authError}</span>
+              </div>
+            )}
+
+            {recoveryCodes.length > 0 ? (
+              <div className="space-y-4">
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <CheckCircle2 className="h-5 w-5 text-primary" />
+                  Save your recovery codes
                 </div>
-              )}
-
-              <div className="space-y-1.5">
-                <Label htmlFor="identifier">Email or Employee ID</Label>
-                <Input
-                  id="identifier"
-                  type="text"
-                  autoComplete="username"
-                  placeholder="e.g. ramesh.k@msraroma.in or MSR-EMP-104"
-                  aria-invalid={!!errors.identifier}
-                  {...register('identifier')}
-                />
-                {errors.identifier && (
-                  <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
-                    {errors.identifier.message}
-                  </p>
-                )}
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="password">Password</Label>
-                  <button
-                    type="button"
-                    onClick={() => setForgotOpen(true)}
-                    className="text-xs font-medium text-primary hover:underline"
-                  >
-                    Forgot password?
-                  </button>
+                <p className="text-xs text-muted-foreground">These one-time codes are shown only now. Store them somewhere secure before continuing.</p>
+                <div className="grid grid-cols-2 gap-2 rounded-md border bg-secondary/40 p-3 font-mono text-xs">
+                  {recoveryCodes.map((code) => <span key={code}>{code}</span>)}
                 </div>
-
-                <div className="relative">
-                  <Input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="current-password"
-                    placeholder="Enter demo password (e.g. demo1234)"
-                    className="pr-10"
-                    aria-invalid={!!errors.password}
-                    {...register('password')}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-                {errors.password && (
-                  <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
-                    {errors.password.message}
-                  </p>
-                )}
+                <Button type="button" className="w-full" onClick={() => {
+                  const user = useErpStore.getState().currentUser;
+                  setRecoveryCodes([]);
+                  router.replace(user?.mustChangePassword ? '/change-password' : getDefaultRouteForRole(user?.role ?? 'SUPER_ADMIN'));
+                }}>
+                  I saved the codes
+                </Button>
               </div>
-
-              <div className="flex items-center justify-between pt-0.5">
-                <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 rounded border-input accent-primary"
-                    {...register('rememberMe')}
-                  />
-                  Remember demo session on this browser
-                </label>
-                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <Lock className="h-3 w-3" />
-                  Demo only
-                </span>
-              </div>
-
-              <Button type="submit" className="w-full h-10" disabled={isSubmitting}>
-                {isSubmitting ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Signing in...
-                  </>
-                ) : (
-                  <>
-                    Sign in
-                    <ArrowRight className="h-4 w-4" />
-                  </>
-                )}
-              </Button>
-            </form>
-          </Card>
-
-          {/* Separate Demo Account Selector for Client Presentations */}
-          <Card className="p-4 sm:p-5 border-dashed bg-secondary/25 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-foreground flex items-center gap-1.5">
-                  <UserCheck className="h-3.5 w-3.5 text-primary" />
-                  Demo Account Selector (Client Presentation)
-                </h3>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Launch directly into any active prototype dashboard or pre-fill the login form.
-                </p>
-              </div>
-              <Badge variant="outline" className="text-[10px]">
-                {ALL_ROLE_DEFINITIONS.length} Roles Architected
-              </Badge>
-            </div>
-
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              {DEMO_ACCOUNTS.map((acc) => {
-                const isBusy = loadingAccountId === acc.id;
-                return (
-                  <div
-                    key={acc.id}
-                    className="flex flex-col justify-between rounded-md border bg-card p-3 transition-colors hover:border-primary/45"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-xs font-bold text-white">
-                          {acc.initials}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold text-foreground">
-                            {acc.roleLabel}
-                          </p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            {acc.name} · <span className="font-mono">{acc.employeeId}</span>
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <p className="mt-2 text-[11px] text-muted-foreground leading-snug">
-                      {acc.territory}
-                    </p>
-
-                    <div className="mt-3 flex items-center gap-1.5">
-                      <Button
-                        type="button"
-                        size="sm"
-                        className="h-7 flex-1 text-[11px]"
-                        disabled={!!loadingAccountId}
-                        onClick={() => handleQuickDemoLogin(acc.id)}
-                      >
-                        {isBusy ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <>
-                            Sign in
-                            <ArrowRight className="h-3 w-3" />
-                          </>
-                        )}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="h-7 text-[11px]"
-                        onClick={() => handlePrefillAccount(acc.email)}
-                      >
-                        Fill
-                      </Button>
-                    </div>
+            ) : mfaChallenge ? (
+              <form onSubmit={handleMfaSubmit} className="space-y-4">
+                <h3 className="font-semibold">{mfaSetupRequired ? 'Set up authenticator MFA' : 'Verify your identity'}</h3>
+                {mfaSetupRequired && mfaSecret && (
+                  <div className="space-y-2 rounded-md border bg-secondary/40 p-3 text-xs">
+                    <p>Enter this secret into your authenticator app:</p>
+                    <code className="block break-all font-mono">{mfaSecret}</code>
                   </div>
-                );
-              })}
-            </div>
-
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => setShowFutureRoles((v) => !v)}
-                className="text-[11px] font-medium text-primary hover:underline"
-              >
-                {showFutureRoles
-                  ? 'Hide prepared future roles (10 additional roles)'
-                  : 'View prepared future role identifiers (GM, Sales Manager, Accountant, Stock, Production, CA, Channel Partners)'}
-              </button>
-
-              {showFutureRoles && (
-                <div className="mt-2.5 flex flex-wrap gap-1.5">
-                  {FUTURE_DEMO_ROLES.map((fr) => (
-                    <button
-                      key={fr.id}
-                      type="button"
-                      onClick={() => handleQuickDemoLogin(fr.id)}
-                      className="inline-flex items-center gap-1 rounded border bg-card px-2 py-1 text-[11px] text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
-                    >
-                      <CheckCircle2 className="h-3 w-3 text-primary/70" />
-                      <span>{fr.roleLabel}</span>
-                    </button>
-                  ))}
+                )}
+                <div className="space-y-1.5">
+                  <Label htmlFor="mfa-code">{useRecoveryCode ? 'Recovery code' : 'Authenticator code'}</Label>
+                  <Input id="mfa-code" autoComplete="one-time-code" inputMode={useRecoveryCode ? 'text' : 'numeric'} maxLength={useRecoveryCode ? 32 : 6} value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} required />
                 </div>
-              )}
-            </div>
+                {!mfaSetupRequired && (
+                  <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setUseRecoveryCode((value) => !value)}>
+                    {useRecoveryCode ? 'Use authenticator code' : 'Use a recovery code'}
+                  </button>
+                )}
+                <Button className="w-full" disabled={mfaBusy || !mfaCode.trim()}>
+                  <ShieldCheck className="h-4 w-4" />
+                  {mfaSetupRequired ? 'Enable MFA and continue' : 'Verify and sign in'}
+                </Button>
+                <Button type="button" variant="outline" className="w-full" disabled={mfaBusy} onClick={() => {
+                  setMfaChallenge(null); setMfaSecret(''); setMfaCode(''); setMfaSetupRequired(false); setUseRecoveryCode(false); setAuthError(null);
+                }}>Back to Login</Button>
+              </form>
+            ) : (
+              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+                {developmentAccounts.length > 0 && <div className="space-y-1.5">
+                  <Label htmlFor="development-account">Development account</Label>
+                  <select id="development-account" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" defaultValue="" onChange={(event) => { if (event.target.value) setValue('identifier', event.target.value, { shouldValidate: true }); }}>
+                    <option value="">Select a development role</option>
+                    {developmentAccounts.map((account) => <option key={account.email} value={account.email}>{account.role.replaceAll('_', ' ')} — {account.email}</option>)}
+                  </select>
+                  <p className="text-xs text-muted-foreground">Select an account, then enter its password. Passwords are not shown.</p>
+                </div>}
+                <div className="space-y-1.5">
+                  <Label htmlFor="identifier">Email / Employee ID</Label>
+                  <Input id="identifier" type="text" autoComplete="username" placeholder="Email or employee ID" aria-invalid={!!errors.identifier} {...register('identifier')} />
+                  {errors.identifier && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errors.identifier.message}</p>}
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="password">Password</Label>
+                    <button type="button" onClick={() => setForgotOpen(true)} className="text-xs font-medium text-primary hover:underline">Forgot password?</button>
+                  </div>
+                  <div className="relative">
+                    <Input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" className="pr-10" aria-invalid={!!errors.password} {...register('password')} />
+                    <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground">
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  {errors.password && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errors.password.message}</p>}
+                </div>
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <input type="checkbox" className="h-4 w-4 rounded border-input accent-primary" {...register('rememberMe')} />
+                  Keep me signed in on this browser
+                </label>
+                <Button type="submit" className="w-full h-10" disabled={isSubmitting || !hydrated}>
+                  {isSubmitting ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in...</> : !hydrated ? 'Checking session...' : <>Sign in<ArrowRight className="h-4 w-4" /></>}
+                </Button>
+              </form>
+            )}
           </Card>
 
           <p className="text-center text-[11px] text-muted-foreground">
-            Prototype Note: Frontend authentication & route visibility are demonstration-only. Production authentication, JWT/MFA, and PostgreSQL RLS will run in NestJS.
+            Authentication and permissions are enforced by the API. Sales, inventory, finance, and other operational records remain prototype data.
           </p>
         </div>
       </main>
 
-      {/* Forgot Password Prototype Info Dialog */}
       <Dialog open={forgotOpen} onOpenChange={setForgotOpen}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Password Recovery (Prototype Notice)</DialogTitle>
+            <DialogTitle>Password recovery</DialogTitle>
             <DialogDescription>
-              Real password resets and OTP/MFA verification will be handled by the NestJS authentication service in production.
+              Request a password reset link from the authentication service.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-3 text-xs text-muted-foreground">
-            <p className="rounded-md border bg-secondary/40 p-3 text-foreground">
-              For this client demonstration, use any <strong>4+ character passphrase</strong> (such as{' '}
-              <code className="font-mono font-semibold">demo1234</code>) with a valid Demo Email or Employee ID, or click{' '}
-              <strong>Sign in</strong> on any Demo Account card.
-            </p>
-            <div className="flex justify-end">
-              <Button size="sm" onClick={() => setForgotOpen(false)}>
-                Got it
-              </Button>
-            </div>
-          </div>
+          <form onSubmit={handleForgotPassword} className="space-y-3">
+            <Label htmlFor="forgot-email">Work email</Label>
+            <Input id="forgot-email" type="email" autoComplete="email" required value={forgotEmail} onChange={(event) => setForgotEmail(event.target.value)} />
+            <Button size="sm" disabled={forgotBusy}>{forgotBusy ? 'Requesting...' : 'Request reset'}</Button>
+            {forgotMessage && <p role="status" className="text-xs text-muted-foreground">{forgotMessage}</p>}
+          </form>
+          {resetToken && (
+            <form onSubmit={handlePasswordReset} className="space-y-3 border-t pt-3">
+              <p className="text-xs text-muted-foreground">Development reset token (not shown in production)</p>
+              <Input aria-label="Reset token" value={resetToken} onChange={(event) => setResetToken(event.target.value)} required />
+              <Label htmlFor="new-password">New password</Label>
+              <Input id="new-password" type="password" autoComplete="new-password" minLength={12} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required />
+              <Button size="sm" disabled={forgotBusy}>{forgotBusy ? 'Resetting...' : 'Set new password'}</Button>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
     </div>

@@ -16,7 +16,6 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { DEMO_ACCOUNTS } from '@/constants/roles';
 import { formatDateIN, formatINR } from '@/lib/formatters';
 import {
   getEmployeeDashboardSnapshot,
@@ -29,22 +28,22 @@ export default function EmployeeProfilePage() {
   const approvalRequests = useErpStore((s) => s.approvalRequests);
   const employeeDraftsByAccount = useErpStore((s) => s.employeeDraftsByAccount);
 
-  const activeEmployee =
-    currentUser?.role === 'SALES_EMPLOYEE' ? currentUser : DEMO_ACCOUNTS[2];
+  const activeEmployee = currentUser?.role === 'SALES_EMPLOYEE' ? currentUser : null;
+  const accountId = activeEmployee?.id ?? '';
   const entriesForEmployee = React.useMemo(
     () =>
       getSyncedEmployeeEntries(
-        activeEmployee.id,
+        accountId,
         approvalRequests,
-        employeeDraftsByAccount[activeEmployee.id] ?? []
+        employeeDraftsByAccount[accountId] ?? []
       ),
-    [activeEmployee.id, approvalRequests, employeeDraftsByAccount]
+    [accountId, approvalRequests, employeeDraftsByAccount]
   );
 
   const snapshot = React.useMemo(
     () =>
       getEmployeeDashboardSnapshot(
-        activeEmployee.id,
+        accountId,
         entriesForEmployee,
         'this_month',
         '2026-12-01',
@@ -52,14 +51,16 @@ export default function EmployeeProfilePage() {
         'All Products',
         'All'
       ),
-    [activeEmployee.id, entriesForEmployee]
+    [accountId, entriesForEmployee]
   );
+
+  if (!activeEmployee) return null;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Badge variant="gold">Sales Executive Profile (Demo)</Badge>
+          <Badge variant="gold">Profile · prototype performance data</Badge>
           <h1 className="mt-2 font-heading text-2xl font-bold tracking-tight text-foreground">
             My Profile & Territory Portfolio
           </h1>

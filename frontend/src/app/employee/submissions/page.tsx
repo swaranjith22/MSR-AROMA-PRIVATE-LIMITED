@@ -9,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyStatePanel } from '@/components/shared/states';
-import { DEMO_ACCOUNTS } from '@/constants/roles';
 import { ASSIGNED_DEALERS } from '@/data/mock-employee-data';
 import { formatDateIN, formatINR } from '@/lib/formatters';
 import { getSyncedEmployeeEntries } from '@/services/employee.service';
@@ -37,22 +36,22 @@ export default function EmployeeSubmissionsPage() {
   const approvalRequests = useErpStore((s) => s.approvalRequests);
   const employeeDraftsByAccount = useErpStore((s) => s.employeeDraftsByAccount);
 
-  const activeEmployee =
-    currentUser?.role === 'SALES_EMPLOYEE' ? currentUser : DEMO_ACCOUNTS[2];
+  const activeEmployee = currentUser?.role === 'SALES_EMPLOYEE' ? currentUser : null;
+  const accountId = activeEmployee?.id ?? '';
 
   const allEntries = React.useMemo(
     () =>
       getSyncedEmployeeEntries(
-        activeEmployee.id,
+        accountId,
         approvalRequests,
-        employeeDraftsByAccount[activeEmployee.id] ?? []
+        employeeDraftsByAccount[accountId] ?? []
       ),
-    [activeEmployee.id, approvalRequests, employeeDraftsByAccount]
+    [accountId, approvalRequests, employeeDraftsByAccount]
   );
 
   const assignedDealers = React.useMemo(
-    () => ASSIGNED_DEALERS.filter((d) => d.employeeAccountId === activeEmployee.id),
-    [activeEmployee.id]
+    () => ASSIGNED_DEALERS.filter((d) => d.employeeAccountId === accountId),
+    [accountId]
   );
 
   const [tab, setTab] = React.useState<SubmissionTab>('all');
@@ -102,6 +101,8 @@ export default function EmployeeSubmissionsPage() {
     });
   }, [allEntries, search, tab]);
 
+  if (!activeEmployee) return null;
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -117,7 +118,7 @@ export default function EmployeeSubmissionsPage() {
             My Submissions
           </h1>
           <p className="text-sm text-muted-foreground">
-            Track pending approvals, revise rejected requests, edit drafts, and inspect timelines. Approved records are read-only.
+            Prototype submissions only. Track mock pending approvals, revise rejected requests, edit drafts, and inspect timelines.
           </p>
         </div>
 

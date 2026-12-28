@@ -26,8 +26,9 @@ import { formatPaiseINR } from '@/lib/money';
 import { generateSkuCode, getAvailableStock, getSkuStockStatus } from '@/services/product.service';
 import { useErpStore } from '@/store/use-erp-store';
 import { SkuRecord } from '@/types/products';
+import { LiveProductCatalogue } from '@/components/products/live-product-catalogue';
 
-export default function SkuMasterPage() {
+function SkuPrototypePage() {
   const currentUser = useErpStore((s) => s.currentUser);
   const products = useErpStore((s) => s.products);
   const skus = useErpStore((s) => s.skus);
@@ -135,3 +136,5 @@ export default function SkuMasterPage() {
     </div>
   );
 }
+
+export default function SkuMasterPage() { void SkuPrototypePage; return <LiveProductCatalogue />; }

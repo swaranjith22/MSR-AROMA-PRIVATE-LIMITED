@@ -18,7 +18,7 @@ export default function HomePage() {
       router.replace('/login');
       return;
     }
-    router.replace(getDefaultRouteForRole(currentUser.role));
+    router.replace(currentUser.mustChangePassword ? '/change-password' : getDefaultRouteForRole(currentUser.role));
   }, [currentUser, hydrated, isAuthenticated, router]);
 
   return (
