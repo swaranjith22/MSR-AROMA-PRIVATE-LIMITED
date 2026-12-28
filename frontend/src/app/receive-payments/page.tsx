@@ -1,13 +1,135 @@
 'use client';
 
+import * as React from 'react';
 import Link from 'next/link';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { formatPaiseStringINR } from '@/lib/money';
+import { ApiPayment, commerceApi } from '@/services/commerce-api';
 import { useErpStore } from '@/store/use-erp-store';
-import { formatPaiseINR } from '@/lib/money';
 
-export default function PaymentsPage(){
- const payments=useErpStore((s)=>s.payments);const approve=useErpStore((s)=>s.approvePayment);const push=useErpStore((s)=>s.pushToast);
- return <div className="space-y-5"><div className="flex justify-between"><div><Badge variant="outline">FINANCE</Badge><h1 className="mt-2 text-2xl font-bold">Payment Collections</h1><p className="text-sm text-muted-foreground">Approval-gated dealer collections and invoice allocations.</p></div><Button asChild><Link href="/payments/new">New Payment</Link></Button></div><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[['Collected',payments.filter((p)=>p.status==='Cleared').reduce((s,p)=>s+p.amountPaise,0)],['Pending',payments.filter((p)=>p.status==='Pending Approval').reduce((s,p)=>s+p.amountPaise,0)],['Cleared',payments.filter((p)=>p.status==='Cleared').length],['Awaiting Clearance',payments.filter((p)=>p.status==='Awaiting Clearance').length]].map(([l,v])=><Card key={l}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{l}</p><p className="mt-1 text-lg font-bold">{typeof v==='number'&&l==='Collected'?formatPaiseINR(v):v}</p></CardContent></Card>)}</div><Card><CardHeader><CardTitle className="text-base">Payment register</CardTitle></CardHeader><CardContent className="overflow-x-auto"><table className="w-full min-w-[850px] text-xs"><thead className="bg-muted/40"><tr>{['Receipt','Dealer','Date','Method','Reference','Amount','Status','Actions'].map((h)=><th key={h} className="px-3 py-2 text-left">{h}</th>)}</tr></thead><tbody>{payments.map((p)=><tr key={p.id} className="border-t"><td className="px-3 py-3 font-mono">{p.receiptNumber}</td><td className="px-3 py-3">{p.dealerName}</td><td className="px-3 py-3">{p.paymentDate}</td><td className="px-3 py-3">{p.method}</td><td className="px-3 py-3">{p.referenceNo}</td><td className="px-3 py-3 font-medium">{formatPaiseINR(p.amountPaise)}</td><td className="px-3 py-3"><Badge variant={p.status==='Cleared'?'success':'warning'}>{p.status}</Badge></td><td className="px-3 py-3">{p.status==='Pending Approval'&&<Button size="sm" onClick={()=>{approve(p.id);push('Payment approved','Payment moved to cleared or cheque clearance status.','success')}}>Approve</Button>}</td></tr>)}</tbody></table></CardContent></Card></div>;
+function statusLabel(status: ApiPayment['status']) {
+  return {
+    PENDING_APPROVAL: 'Pending Approval',
+    APPROVED: 'Cleared',
+    AWAITING_CLEARANCE: 'Awaiting Clearance',
+    REJECTED: 'Rejected',
+    BOUNCED: 'Bounced',
+    REVERSED: 'Reversed',
+  }[status];
+}
+
+function sumPaise(payments: ApiPayment[]) {
+  return payments.reduce((sum, payment) => sum + BigInt(payment.amountPaise), 0n).toString();
+}
+
+export default function PaymentsPage() {
+  const pushToast = useErpStore((state) => state.pushToast);
+  const [page, setPage] = React.useState(1);
+  const [result, setResult] = React.useState<{ data: ApiPayment[]; totalPages: number }>();
+  const [loading, setLoading] = React.useState(true);
+  const [busyId, setBusyId] = React.useState<string>();
+  const [error, setError] = React.useState('');
+
+  const load = React.useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setResult(await commerceApi.payments(page));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Payments could not be loaded.');
+    } finally {
+      setLoading(false);
+    }
+  }, [page]);
+
+  React.useEffect(() => { void load(); }, [load]);
+
+  async function decide(payment: ApiPayment, action: 'approve' | 'reject' | 'clear') {
+    const reason = action === 'reject' ? window.prompt('Reason for rejection')?.trim() : undefined;
+    if (action === 'reject' && !reason) return;
+    setBusyId(payment.id);
+    try {
+      if (action === 'approve') await commerceApi.approvePayment(payment.id);
+      else if (action === 'clear') await commerceApi.clearCheque(payment.id);
+      else await commerceApi.rejectPayment(payment.id, reason!);
+      pushToast('Payment updated', `${payment.receiptNumber} was updated by the server.`, 'success');
+      await load();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Payment action failed.';
+      setError(message);
+      pushToast('Payment action failed', message, 'warning');
+    } finally {
+      setBusyId(undefined);
+    }
+  }
+
+  const payments = result?.data ?? [];
+  const approved = payments.filter((payment) => payment.status === 'APPROVED');
+  const pending = payments.filter((payment) => payment.status === 'PENDING_APPROVAL');
+  const clearance = payments.filter((payment) => payment.status === 'AWAITING_CLEARANCE');
+
+  return (
+    <div className="space-y-5">
+      <div className="flex justify-between">
+        <div>
+          <Badge variant="outline">FINANCE</Badge>
+          <h1 className="mt-2 text-2xl font-bold">Payment Collections</h1>
+          <p className="text-sm text-muted-foreground">Approved receipts reduce balances; pending receipts do not.</p>
+        </div>
+        <Button asChild><Link href="/payments/new">New Payment</Link></Button>
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[
+          ['Approved on page', formatPaiseStringINR(sumPaise(approved))],
+          ['Pending on page', formatPaiseStringINR(sumPaise(pending))],
+          ['Cleared receipts', approved.length],
+          ['Awaiting clearance', clearance.length],
+        ].map(([label, value]) => (
+          <Card key={label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold">{value}</p></CardContent></Card>
+        ))}
+      </div>
+      <Card>
+        <CardHeader><CardTitle className="text-base">Payment register</CardTitle></CardHeader>
+        <CardContent className="space-y-3 overflow-x-auto">
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          <table className="w-full min-w-[850px] text-xs">
+            <thead className="bg-muted/40"><tr>{['Receipt', 'Dealer', 'Date', 'Method', 'Reference', 'Amount', 'Status', 'Actions'].map((heading) => <th key={heading} className="px-3 py-2 text-left">{heading}</th>)}</tr></thead>
+            <tbody>
+              {loading ? (
+                <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">Loading payments…</td></tr>
+              ) : payments.length === 0 ? (
+                <tr><td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">{error ? 'Payment data is unavailable.' : 'No payments found.'}</td></tr>
+              ) : payments.map((payment) => (
+                <tr key={payment.id} className="border-t">
+                  <td className="px-3 py-3 font-mono">{payment.receiptNumber}</td>
+                  <td className="px-3 py-3">{payment.dealer.businessName}</td>
+                  <td className="px-3 py-3">{new Date(payment.collectedAt).toLocaleDateString('en-IN')}</td>
+                  <td className="px-3 py-3">{payment.method.replace('_', ' ')}</td>
+                  <td className="px-3 py-3">{payment.reference || '—'}</td>
+                  <td className="px-3 py-3 font-medium">{formatPaiseStringINR(payment.amountPaise)}</td>
+                  <td className="px-3 py-3"><Badge variant={payment.status === 'APPROVED' ? 'success' : payment.status === 'REJECTED' ? 'secondary' : 'warning'}>{statusLabel(payment.status)}</Badge></td>
+                  <td className="px-3 py-3">
+                    {payment.status === 'PENDING_APPROVAL' && (
+                      <div className="flex gap-1">
+                        <Button size="sm" disabled={busyId === payment.id} onClick={() => void decide(payment, 'approve')}>Approve</Button>
+                        <Button size="sm" variant="outline" disabled={busyId === payment.id} onClick={() => void decide(payment, 'reject')}>Reject</Button>
+                      </div>
+                    )}
+                    {payment.status === 'AWAITING_CLEARANCE' && <Button size="sm" disabled={busyId === payment.id} onClick={() => void decide(payment, 'clear')}>Clear cheque</Button>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex items-center justify-between">
+            <Button variant="outline" size="sm" disabled={loading || page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</Button>
+            <span className="text-xs text-muted-foreground">Page {page} of {Math.max(1, result?.totalPages ?? 1)}</span>
+            <Button variant="outline" size="sm" disabled={loading || page >= (result?.totalPages ?? 1)} onClick={() => setPage((value) => value + 1)}>Next</Button>
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  );
 }

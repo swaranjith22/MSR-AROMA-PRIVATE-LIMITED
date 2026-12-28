@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common'
-import { Prisma } from '@prisma/client'
+import { Prisma, ProductKind } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import { Request } from 'express'
 import { AuthenticatedUser } from '../../common/decorators/access.decorator'
@@ -13,8 +13,25 @@ export class ProductsService {
   async list(actor: AuthenticatedUser, query: Record<string, unknown>) {
     const page = query.page === undefined ? 1 : Number(query.page)
     const limit = query.limit === undefined ? 25 : Number(query.limit)
-    if (!Number.isInteger(page) || page < 1 || page > 100000 || !Number.isInteger(limit) || limit < 1 || limit > 100 || (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 120))) throw new BadRequestException('Invalid pagination or search.')
-    const where: Prisma.ProductWhereInput = { companyId: actor.companyId, ...(typeof query.search === 'string' && query.search.trim() ? { OR: [{ name: { contains: query.search.trim(), mode: 'insensitive' } }, { code: { contains: query.search.trim(), mode: 'insensitive' } }] } : {}) }
+    const kind = query.kind
+    const active = query.active
+    if (!Number.isInteger(page) || page < 1 || page > 100000 || !Number.isInteger(limit) || limit < 1 || limit > 100 ||
+      (query.search !== undefined && (typeof query.search !== 'string' || query.search.length > 120)) ||
+      (kind !== undefined && (typeof kind !== 'string' || !Object.values(ProductKind).includes(kind as ProductKind))) ||
+      (active !== undefined && active !== 'true' && active !== 'false')) {
+      throw new BadRequestException('Invalid product filters, pagination, or search.')
+    }
+    const where: Prisma.ProductWhereInput = {
+      companyId: actor.companyId,
+      ...(typeof query.search === 'string' && query.search.trim() ? {
+        OR: [
+          { name: { contains: query.search.trim(), mode: 'insensitive' } },
+          { code: { contains: query.search.trim(), mode: 'insensitive' } },
+        ],
+      } : {}),
+      ...(typeof kind === 'string' ? { kind: kind as ProductKind } : {}),
+      ...(typeof active === 'string' ? { active: active === 'true' } : {}),
+    }
     const [total, data] = await this.db.$transaction([this.db.product.count({ where }), this.db.product.findMany({ where, orderBy: [{ name: 'asc' }, { id: 'asc' }], skip: (page - 1) * limit, take: limit })])
     return { data, page, limit, total, totalPages: Math.ceil(total / limit) }
   }

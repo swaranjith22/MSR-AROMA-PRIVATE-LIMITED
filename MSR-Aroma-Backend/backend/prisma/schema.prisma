@@ -68,6 +68,15 @@ model User {
   mfaRecoveryCodes     MfaRecoveryCode[]
   refreshTokens        RefreshToken[]
   auditLogs            AuditLog[]                @relation("AuditActor")
+  productsCreated      Product[]                 @relation("ProductCreator")
+  productsUpdated      Product[]                 @relation("ProductUpdater")
+  skusCreated          SKU[]                     @relation("SkuCreator")
+  skusUpdated          SKU[]                     @relation("SkuUpdater")
+  priceListsCreated    PriceList[]               @relation("PriceListCreator")
+  priceListsUpdated    PriceList[]               @relation("PriceListUpdater")
+  priceHistoryEntries  PriceHistory[]            @relation("PriceHistoryActor")
+  taxesCreated         ProductTaxConfiguration[] @relation("TaxCreator")
+  taxesVerified        ProductTaxConfiguration[] @relation("TaxVerifier")
 
   @@unique([companyId, id])
   @@unique([companyId, employeeId])
@@ -77,20 +86,32 @@ model User {
 }
 
 model Company {
-  id               String            @id @default(uuid())
-  name             String
-  active           Boolean           @default(true)
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  users            User[]
-  auditLogs        AuditLog[]
-  employeeProfiles EmployeeProfile[]
-  productCategories ProductCategory[]
-  brands Brand[]
-  products Product[]
-  units UnitOfMeasurement[]
-  packagingTypes PackagingType[]
-  priceLists PriceList[]
+  id                    String                @id @default(uuid())
+  name                  String
+  active                Boolean               @default(true)
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+  users                 User[]
+  auditLogs             AuditLog[]
+  employeeProfiles      EmployeeProfile[]
+  productCategories     ProductCategory[]
+  brands                Brand[]
+  products              Product[]
+  units                 UnitOfMeasurement[]
+  packagingTypes        PackagingType[]
+  priceLists            PriceList[]
+  settings              CompanySettings?
+  warehouses            Warehouse[]
+  stockBalances         StockBalance[]
+  stockMovements        StockMovement[]
+  invoices              Invoice[]
+  invoiceItems          InvoiceItem[]
+  payments              Payment[]
+  paymentAllocations    PaymentAllocation[]
+  salesReturns          SalesReturn[]
+  salesReturnItems      SalesReturnItem[]
+  customerLedgerEntries CustomerLedgerEntry[]
+  approvalRequests      ApprovalRequest[]
 
   @@index([active])
 }
@@ -108,59 +129,76 @@ enum PriceChannel {
   DIRECT_CUSTOMER
 }
 
+enum PartyKind {
+  SUPER_STOCKIST
+  DISTRIBUTOR
+  RETAILER
+  DIRECT_CUSTOMER
+}
+
+enum OpeningBalanceDirection {
+  DEBIT
+  CREDIT
+}
+
 model ProductCategory {
-  id String @id @default(uuid())
+  id        String            @id @default(uuid())
   companyId String
-  name String
-  parentId String?
-  active Boolean @default(true)
-  version Int @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  parent ProductCategory? @relation("CategoryTree", fields: [companyId, parentId], references: [companyId, id], onDelete: Restrict)
-  children ProductCategory[] @relation("CategoryTree")
-  products Product[]
+  name      String
+  parentId  String?
+  active    Boolean           @default(true)
+  version   Int               @default(1)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+  company   Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parent    ProductCategory?  @relation("CategoryTree", fields: [companyId, parentId], references: [companyId, id], onDelete: Restrict)
+  children  ProductCategory[] @relation("CategoryTree")
+  products  Product[]
+
   @@unique([companyId, id])
   @@unique([companyId, name])
   @@index([companyId, parentId])
 }
 
 model Brand {
-  id String @id @default(uuid())
+  id        String    @id @default(uuid())
   companyId String
-  name String
-  active Boolean @default(true)
-  version Int @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  products Product[]
+  name      String
+  active    Boolean   @default(true)
+  version   Int       @default(1)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  products  Product[]
+
   @@unique([companyId, id])
   @@unique([companyId, name])
 }
 
 model Product {
-  id String @id @default(uuid())
-  companyId String
-  code String
-  name String
-  description String @default("")
-  imageReference String?
-  kind ProductKind
-  categoryId String?
-  brandId String?
-  active Boolean @default(true)
-  version Int @default(1)
-  createdById String
-  updatedById String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  category ProductCategory? @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: Restrict)
-  brand Brand? @relation(fields: [companyId, brandId], references: [companyId, id], onDelete: Restrict)
-  skus SKU[]
+  id                String                    @id @default(uuid())
+  companyId         String
+  code              String
+  name              String
+  description       String                    @default("")
+  imageReference    String?
+  kind              ProductKind
+  categoryId        String?
+  brandId           String?
+  active            Boolean                   @default(true)
+  version           Int                       @default(1)
+  createdById       String
+  updatedById       String
+  createdAt         DateTime                  @default(now())
+  updatedAt         DateTime                  @updatedAt
+  company           Company                   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  category          ProductCategory?          @relation(fields: [companyId, categoryId], references: [companyId, id], onDelete: Restrict)
+  brand             Brand?                    @relation(fields: [companyId, brandId], references: [companyId, id], onDelete: Restrict)
+  skus              SKU[]
   taxConfigurations ProductTaxConfiguration[]
+  createdBy         User                      @relation("ProductCreator", fields: [companyId, createdById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "product_creator_fkey")
+  updatedBy         User                      @relation("ProductUpdater", fields: [companyId, updatedById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "product_updater_fkey")
+
   @@unique([companyId, id])
   @@unique([companyId, code])
   @@index([companyId, name])
@@ -168,79 +206,89 @@ model Product {
 }
 
 model UnitOfMeasurement {
-  id String @id @default(uuid())
-  companyId String
-  code String
-  name String
-  active Boolean @default(true)
-  version Int @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  id              String           @id @default(uuid())
+  companyId       String
+  code            String
+  name            String
+  active          Boolean          @default(true)
+  version         Int              @default(1)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  company         Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
   fromConversions UnitConversion[] @relation("FromUnit")
-  toConversions UnitConversion[] @relation("ToUnit")
-  skus SKU[]
+  toConversions   UnitConversion[] @relation("ToUnit")
+  skus            SKU[]
+
   @@unique([companyId, id])
   @@unique([companyId, code])
 }
 
 model UnitConversion {
-  id String @id @default(uuid())
-  companyId String
+  id         String            @id @default(uuid())
+  companyId  String
   fromUnitId String
-  toUnitId String
-  multiplier Decimal @db.Decimal(18, 6)
-  createdAt DateTime @default(now())
-  fromUnit UnitOfMeasurement @relation("FromUnit", fields: [companyId, fromUnitId], references: [companyId, id], onDelete: Restrict)
-  toUnit UnitOfMeasurement @relation("ToUnit", fields: [companyId, toUnitId], references: [companyId, id], onDelete: Restrict)
+  toUnitId   String
+  multiplier Decimal           @db.Decimal(18, 6)
+  createdAt  DateTime          @default(now())
+  fromUnit   UnitOfMeasurement @relation("FromUnit", fields: [companyId, fromUnitId], references: [companyId, id], onDelete: Restrict)
+  toUnit     UnitOfMeasurement @relation("ToUnit", fields: [companyId, toUnitId], references: [companyId, id], onDelete: Restrict)
+
   @@unique([companyId, fromUnitId, toUnitId])
 }
 
 model PackagingType {
-  id String @id @default(uuid())
+  id        String   @id @default(uuid())
   companyId String
-  name String
-  active Boolean @default(true)
-  version Int @default(1)
+  name      String
+  active    Boolean  @default(true)
+  version   Int      @default(1)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  skus SKU[]
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  skus      SKU[]
+
   @@unique([companyId, id])
   @@unique([companyId, name])
 }
 
 model SKU {
-  id String @id @default(uuid())
-  companyId String
-  productId String
-  code String
-  barcode String?
-  packSize Decimal @db.Decimal(18, 3)
-  unitId String
-  packagingTypeId String?
-  unitsPerCarton Int
-  cartonsPerCase Int?
+  id                     String            @id @default(uuid())
+  companyId              String
+  productId              String
+  code                   String
+  barcode                String?
+  packSize               Decimal           @db.Decimal(18, 3)
+  unitId                 String
+  packagingTypeId        String?
+  unitsPerCarton         Int
+  cartonsPerCase         Int?
   manufacturingCostPaise BigInt?
-  purchasePricePaise BigInt?
-  mrpPaise BigInt
-  minimumStock Decimal @default(0) @db.Decimal(18, 3)
-  reorderLevel Decimal @default(0) @db.Decimal(18, 3)
-  maximumStock Decimal @default(0) @db.Decimal(18, 3)
-  batchTracking Boolean @default(false)
-  expiryTracking Boolean @default(false)
-  shelfLifeDays Int?
-  storageInstructions String @default("")
-  active Boolean @default(true)
-  version Int @default(1)
-  createdById String
-  updatedById String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  product Product @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
-  unit UnitOfMeasurement @relation(fields: [companyId, unitId], references: [companyId, id], onDelete: Restrict)
-  packagingType PackagingType? @relation(fields: [companyId, packagingTypeId], references: [companyId, id], onDelete: Restrict)
-  priceItems PriceListItem[]
+  purchasePricePaise     BigInt?
+  mrpPaise               BigInt
+  minimumStock           Decimal           @default(0) @db.Decimal(18, 3)
+  reorderLevel           Decimal           @default(0) @db.Decimal(18, 3)
+  maximumStock           Decimal           @default(0) @db.Decimal(18, 3)
+  batchTracking          Boolean           @default(false)
+  expiryTracking         Boolean           @default(false)
+  shelfLifeDays          Int?
+  storageInstructions    String            @default("")
+  active                 Boolean           @default(true)
+  version                Int               @default(1)
+  createdById            String
+  updatedById            String
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+  product                Product           @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
+  unit                   UnitOfMeasurement @relation(fields: [companyId, unitId], references: [companyId, id], onDelete: Restrict)
+  packagingType          PackagingType?    @relation(fields: [companyId, packagingTypeId], references: [companyId, id], onDelete: Restrict)
+  priceItems             PriceListItem[]
+  createdBy              User              @relation("SkuCreator", fields: [companyId, createdById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "sku_creator_fkey")
+  updatedBy              User              @relation("SkuUpdater", fields: [companyId, updatedById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "sku_updater_fkey")
+  invoiceItems           InvoiceItem[]
+  salesReturnItems       SalesReturnItem[]
+  stockBalances          StockBalance[]
+  stockMovements         StockMovement[]
+
   @@unique([companyId, id])
   @@unique([companyId, code])
   @@unique([companyId, barcode])
@@ -248,87 +296,98 @@ model SKU {
 }
 
 model ProductTaxConfiguration {
-  id String @id @default(uuid())
-  companyId String
-  productId String
-  hsnCode String
+  id             String    @id @default(uuid())
+  companyId      String
+  productId      String
+  hsnCode        String
   classification String
-  gstRate Decimal @db.Decimal(7, 4)
-  cgstRate Decimal @db.Decimal(7, 4)
-  sgstRate Decimal @db.Decimal(7, 4)
-  igstRate Decimal @db.Decimal(7, 4)
-  cessRate Decimal @default(0) @db.Decimal(7, 4)
-  effectiveFrom DateTime @db.Date
-  effectiveTo DateTime? @db.Date
-  verifiedAt DateTime?
-  verifiedById String?
-  createdById String
-  createdAt DateTime @default(now())
-  product Product @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
+  gstRate        Decimal   @db.Decimal(7, 4)
+  cgstRate       Decimal   @db.Decimal(7, 4)
+  sgstRate       Decimal   @db.Decimal(7, 4)
+  igstRate       Decimal   @db.Decimal(7, 4)
+  cessRate       Decimal   @default(0) @db.Decimal(7, 4)
+  effectiveFrom  DateTime  @db.Date
+  effectiveTo    DateTime? @db.Date
+  verifiedAt     DateTime?
+  verifiedById   String?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  product        Product   @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Restrict)
+  createdBy      User      @relation("TaxCreator", fields: [companyId, createdById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "tax_creator_fkey")
+  verifiedBy     User?     @relation("TaxVerifier", fields: [companyId, verifiedById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "tax_verifier_fkey")
+
   @@unique([companyId, productId, effectiveFrom])
   @@index([companyId, hsnCode])
 }
 
 model PriceList {
-  id String @id @default(uuid())
-  companyId String
-  name String
-  channel PriceChannel
-  customerId String?
-  taxInclusive Boolean @default(false)
-  effectiveFrom DateTime @db.Date
-  effectiveTo DateTime? @db.Date
-  active Boolean @default(true)
-  version Int @default(1)
-  createdById String
-  updatedById String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  company Company @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  items PriceListItem[]
+  id            String          @id @default(uuid())
+  companyId     String
+  name          String
+  channel       PriceChannel
+  customerId    String?
+  taxInclusive  Boolean         @default(false)
+  effectiveFrom DateTime        @db.Date
+  effectiveTo   DateTime?       @db.Date
+  active        Boolean         @default(true)
+  version       Int             @default(1)
+  createdById   String
+  updatedById   String
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  company       Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  items         PriceListItem[]
+  customer      Party?          @relation(fields: [companyId, customerId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "price_list_customer_fkey")
+  createdBy     User            @relation("PriceListCreator", fields: [companyId, createdById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "price_list_creator_fkey")
+  updatedBy     User            @relation("PriceListUpdater", fields: [companyId, updatedById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "price_list_updater_fkey")
+
   @@unique([companyId, id])
   @@index([companyId, channel, effectiveFrom])
 }
 
 model PriceListItem {
-  id String @id @default(uuid())
-  companyId String
-  priceListId String
-  skuId String
-  minimumQuantity Decimal @default(1) @db.Decimal(18, 3)
-  pricePaise BigInt
-  version Int @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  priceList PriceList @relation(fields: [companyId, priceListId], references: [companyId, id], onDelete: Restrict)
-  sku SKU @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
-  history PriceHistory[]
+  id              String         @id @default(uuid())
+  companyId       String
+  priceListId     String
+  skuId           String
+  minimumQuantity Decimal        @default(1) @db.Decimal(18, 3)
+  pricePaise      BigInt
+  version         Int            @default(1)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  priceList       PriceList      @relation(fields: [companyId, priceListId], references: [companyId, id], onDelete: Restrict)
+  sku             SKU            @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+  history         PriceHistory[]
+
   @@unique([companyId, id])
   @@unique([companyId, priceListId, skuId, minimumQuantity])
 }
 
 model PriceHistory {
-  id String @id @default(uuid())
-  companyId String
+  id              String        @id @default(uuid())
+  companyId       String
   priceListItemId String
-  previousPaise BigInt?
-  newPaise BigInt
-  reason String
-  changedById String
-  changedAt DateTime @default(now())
-  priceListItem PriceListItem @relation(fields: [companyId, priceListItemId], references: [companyId, id], onDelete: Restrict)
+  previousPaise   BigInt?
+  newPaise        BigInt
+  reason          String
+  changedById     String
+  changedAt       DateTime      @default(now())
+  priceListItem   PriceListItem @relation(fields: [companyId, priceListItemId], references: [companyId, id], onDelete: Restrict)
+  actor           User          @relation("PriceHistoryActor", fields: [companyId, changedById], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction, map: "price_history_actor_fkey")
+
   @@index([companyId, priceListItemId, changedAt])
 }
 
 model EmployeeProfile {
-  id           String    @id @default(uuid())
-  companyId    String
-  userId       String    @unique
-  employeeCode String
-  joiningDate  DateTime?
-  status       String    @default("active")
-  company      Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  user         User      @relation("UserEmployee", fields: [companyId, userId], references: [companyId, id], onDelete: Restrict)
+  id                 String    @id @default(uuid())
+  companyId          String
+  userId             String    @unique
+  employeeCode       String
+  joiningDate        DateTime?
+  status             String    @default("active")
+  monthlyTargetPaise BigInt    @default(0)
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user               User      @relation("UserEmployee", fields: [companyId, userId], references: [companyId, id], onDelete: Restrict)
 
   @@unique([companyId, userId])
   @@unique([companyId, employeeCode])
@@ -512,15 +571,373 @@ model AuditLog {
 }
 
 model Party {
-  id                  String                   @id @default(uuid())
-  companyId           String
-  dealerCode          String
-  businessName        String
-  assignedTo          String
-  employee            User                     @relation(fields: [companyId, assignedTo], references: [companyId, id])
-  customerAssignments UserCustomerAssignment[]
+  id                      String                   @id @default(uuid())
+  companyId               String
+  dealerCode              String
+  businessName            String
+  assignedTo              String
+  contactPerson           String                   @default("")
+  mobile                  String?
+  alternateMobile         String?
+  email                   String?
+  gstin                   String?
+  billingAddress          String                   @default("")
+  shippingAddress         String                   @default("")
+  state                   String?
+  district                String?
+  city                    String?
+  pincode                 String?
+  territory               String?
+  dealerType              PartyKind                @default(RETAILER)
+  parentPartyId           String?
+  openingBalancePaise     BigInt                   @default(0)
+  openingBalanceDirection OpeningBalanceDirection  @default(DEBIT)
+  openingBalanceDate      DateTime?                @db.Date
+  creditLimitPaise        BigInt                   @default(0)
+  paymentTermsDays        Int                      @default(0)
+  pricingCategory         PriceChannel             @default(DIRECT_CUSTOMER)
+  active                  Boolean                  @default(true)
+  version                 Int                      @default(1)
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @default(now()) @updatedAt
+  employee                User                     @relation(fields: [companyId, assignedTo], references: [companyId, id])
+  parentParty             Party?                   @relation("PartyHierarchy", fields: [companyId, parentPartyId], references: [companyId, id], onDelete: Restrict)
+  childParties            Party[]                  @relation("PartyHierarchy")
+  customerAssignments     UserCustomerAssignment[]
+  invoices                Invoice[]
+  payments                Payment[]
+  salesReturns            SalesReturn[]
+  ledgerEntries           CustomerLedgerEntry[]
+  priceLists              PriceList[]
 
   @@unique([companyId, id])
   @@unique([companyId, dealerCode])
+  @@unique([companyId, gstin])
   @@index([companyId, assignedTo])
+  @@index([companyId, businessName])
+  @@index([companyId, state, district])
+  @@index([companyId, parentPartyId])
+}
+
+enum InvoiceStatus {
+  DRAFT
+  PENDING_DISCOUNT_APPROVAL
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  VOIDED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CHEQUE
+}
+
+enum PaymentStatus {
+  PENDING_APPROVAL
+  APPROVED
+  AWAITING_CLEARANCE
+  REJECTED
+  BOUNCED
+  REVERSED
+}
+
+enum ReturnStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  REVERSED
+}
+
+enum LedgerEntryKind {
+  OPENING_BALANCE
+  INVOICE
+  PAYMENT
+  SALES_RETURN
+  REVERSAL
+}
+
+enum StockMovementKind {
+  OPENING
+  INWARD
+  OUTWARD
+  RETURN
+  ADJUSTMENT
+  DAMAGED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model CompanySettings {
+  id                        String   @id @default(uuid())
+  companyId                 String   @unique
+  defaultGstRateBasisPoints Int      @default(0)
+  maxDiscountBasisPoints    Int      @default(0)
+  defaultWarehouseId        String?
+  updatedById               String?
+  version                   Int      @default(1)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+  company                   Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, updatedAt])
+}
+
+model Warehouse {
+  id             String          @id @default(uuid())
+  companyId      String
+  code           String
+  name           String
+  active         Boolean         @default(true)
+  version        Int             @default(1)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  stockBalances  StockBalance[]
+  stockMovements StockMovement[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, code])
+  @@index([companyId, active, name])
+}
+
+model StockBalance {
+  id          String    @id @default(uuid())
+  companyId   String
+  skuId       String
+  warehouseId String
+  batchNo     String    @default("")
+  expiryDate  DateTime? @db.Date
+  quantity    Decimal   @default(0) @db.Decimal(18, 3)
+  version     Int       @default(1)
+  updatedAt   DateTime  @updatedAt
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sku         SKU       @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+  warehouse   Warehouse @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, skuId, warehouseId, batchNo])
+  @@index([companyId, warehouseId, skuId, expiryDate])
+}
+
+model StockMovement {
+  id             String            @id @default(uuid())
+  companyId      String
+  skuId          String
+  warehouseId    String
+  batchNo        String            @default("")
+  expiryDate     DateTime?         @db.Date
+  kind           StockMovementKind
+  quantity       Decimal           @db.Decimal(18, 3)
+  referenceType  String
+  referenceId    String
+  idempotencyKey String?
+  note           String            @default("")
+  createdById    String
+  createdAt      DateTime          @default(now())
+  company        Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sku            SKU               @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+  warehouse      Warehouse         @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, skuId, warehouseId, createdAt])
+  @@index([companyId, referenceType, referenceId])
+}
+
+model Invoice {
+  id                   String              @id @default(uuid())
+  companyId            String
+  invoiceNumber        String
+  dealerId             String
+  warehouseId          String?
+  status               InvoiceStatus       @default(DRAFT)
+  taxablePaise         BigInt              @default(0)
+  discountPaise        BigInt              @default(0)
+  gstPaise             BigInt              @default(0)
+  totalPaise           BigInt              @default(0)
+  idempotencyKey       String?
+  version              Int                 @default(1)
+  createdById          String
+  submittedAt          DateTime?
+  discountApprovedById String?
+  discountApprovedAt   DateTime?
+  approvedById         String?
+  approvedAt           DateTime?
+  rejectionReason      String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  company              Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  dealer               Party               @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+  items                InvoiceItem[]
+  allocations          PaymentAllocation[]
+  salesReturns         SalesReturn[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, invoiceNumber])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, dealerId, status, createdAt])
+}
+
+model InvoiceItem {
+  id                  String   @id @default(uuid())
+  companyId           String
+  invoiceId           String
+  skuId               String
+  lineNumber          Int
+  descriptionSnapshot String
+  quantity            Decimal  @db.Decimal(18, 3)
+  unitPricePaise      BigInt
+  discountBasisPoints Int      @default(0)
+  discountPaise       BigInt
+  taxablePaise        BigInt
+  gstRateBasisPoints  Int      @default(0)
+  gstPaise            BigInt
+  totalPaise          BigInt
+  hsnSnapshot         String   @default("")
+  createdAt           DateTime @default(now())
+  company             Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  invoice             Invoice  @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: Restrict)
+  sku                 SKU      @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, invoiceId, lineNumber])
+  @@index([companyId, skuId, invoiceId])
+}
+
+model Payment {
+  id              String              @id @default(uuid())
+  companyId       String
+  receiptNumber   String
+  dealerId        String
+  method          PaymentMethod
+  amountPaise     BigInt
+  status          PaymentStatus       @default(PENDING_APPROVAL)
+  reference       String              @default("")
+  idempotencyKey  String?
+  collectedAt     DateTime
+  createdById     String
+  approvedById    String?
+  approvedAt      DateTime?
+  rejectionReason String?
+  version         Int                 @default(1)
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  company         Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  dealer          Party               @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+  allocations     PaymentAllocation[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, receiptNumber])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, dealerId, status, collectedAt])
+}
+
+model PaymentAllocation {
+  id          String   @id @default(uuid())
+  companyId   String
+  paymentId   String
+  invoiceId   String
+  amountPaise BigInt
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  payment     Payment  @relation(fields: [companyId, paymentId], references: [companyId, id], onDelete: Restrict)
+  invoice     Invoice  @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, paymentId, invoiceId])
+  @@index([companyId, invoiceId])
+}
+
+model SalesReturn {
+  id               String            @id @default(uuid())
+  companyId        String
+  creditNoteNumber String
+  invoiceId        String
+  dealerId         String
+  status           ReturnStatus      @default(PENDING_APPROVAL)
+  reason           String
+  totalPaise       BigInt            @default(0)
+  idempotencyKey   String?
+  createdById      String
+  approvedById     String?
+  approvedAt       DateTime?
+  version          Int               @default(1)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  invoice          Invoice           @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: Restrict)
+  dealer           Party             @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+  items            SalesReturnItem[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, creditNoteNumber])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, dealerId, status, createdAt])
+}
+
+model SalesReturnItem {
+  id          String      @id @default(uuid())
+  companyId   String
+  returnId    String
+  skuId       String
+  quantity    Decimal     @db.Decimal(18, 3)
+  creditPaise BigInt
+  restock     Boolean     @default(true)
+  batchNo     String      @default("")
+  expiryDate  DateTime?   @db.Date
+  company     Company     @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  salesReturn SalesReturn @relation(fields: [companyId, returnId], references: [companyId, id], onDelete: Restrict)
+  sku         SKU         @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@index([companyId, returnId])
+}
+
+model CustomerLedgerEntry {
+  id             String          @id @default(uuid())
+  companyId      String
+  dealerId       String
+  kind           LedgerEntryKind
+  debitPaise     BigInt          @default(0)
+  creditPaise    BigInt          @default(0)
+  sourceType     String
+  sourceId       String
+  reversalOfId   String?
+  idempotencyKey String
+  description    String
+  createdById    String
+  createdAt      DateTime        @default(now())
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  dealer         Party           @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, idempotencyKey])
+  @@unique([companyId, sourceType, sourceId, kind])
+  @@index([companyId, dealerId, createdAt])
+}
+
+model ApprovalRequest {
+  id             String         @id @default(uuid())
+  companyId      String
+  entityType     String
+  entityId       String
+  stage          String
+  status         ApprovalStatus @default(PENDING)
+  requestedById  String
+  decidedById    String?
+  decisionReason String?
+  requestedAt    DateTime       @default(now())
+  decidedAt      DateTime?
+  company        Company        @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, entityType, entityId, stage])
+  @@index([companyId, status, requestedAt])
 }

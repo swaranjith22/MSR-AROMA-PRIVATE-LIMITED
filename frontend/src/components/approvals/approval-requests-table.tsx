@@ -116,15 +116,6 @@ export function ApprovalRequestsTable({
         ),
       },
       {
-        accessorKey: 'approvalStageLabel',
-        header: 'Approval Stage',
-        cell: ({ row }) => (
-          <span className="text-[11px] text-muted-foreground">
-            {row.original.approvalStageLabel}
-          </span>
-        ),
-      },
-      {
         accessorKey: 'pendingHours',
         header: 'Pending Duration',
         cell: ({ row }) => (
@@ -223,7 +214,12 @@ export function ApprovalRequestsTable({
   return (
     <>
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-xs">
+        <table className="w-full min-w-[850px] table-fixed border-collapse text-left text-xs">
+          <colgroup>
+            {[9, 10, 12, 15, 14, 9, 9, 9, 13].map((width, index) => (
+              <col key={index} style={{ width: `${width}%` }} />
+            ))}
+          </colgroup>
           <thead>
             {table.getHeaderGroups().map((hg) => (
               <tr
@@ -233,15 +229,15 @@ export function ApprovalRequestsTable({
                 {hg.headers.map((header) => {
                   const canSort = header.column.getCanSort();
                   return (
-                    <th key={header.id} className="px-3.5 py-2.5 whitespace-nowrap">
+                    <th key={header.id} className="px-1.5 py-2.5 align-middle leading-tight">
                       {canSort ? (
                         <button
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
-                          className="inline-flex items-center gap-1 hover:text-foreground"
+                          className="inline-flex items-center gap-1 text-left hover:text-foreground"
                         >
                           {flexRender(header.column.columnDef.header, header.getContext())}
-                          <ArrowUpDown className="h-3 w-3 opacity-50" />
+                          <ArrowUpDown className="h-3 w-3 shrink-0 opacity-50" />
                         </button>
                       ) : (
                         flexRender(header.column.columnDef.header, header.getContext())
@@ -256,7 +252,7 @@ export function ApprovalRequestsTable({
             {table.getRowModel().rows.map((row) => (
               <tr key={row.id} className="hover:bg-secondary/40 transition-colors">
                 {row.getVisibleCells().map((cell) => (
-                  <td key={cell.id} className="px-3.5 py-3 align-middle whitespace-nowrap">
+                  <td key={cell.id} className="break-words px-1.5 py-3 align-middle">
                     {flexRender(cell.column.columnDef.cell, cell.getContext())}
                   </td>
                 ))}

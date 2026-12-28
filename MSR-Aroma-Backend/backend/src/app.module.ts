@@ -11,6 +11,7 @@ import { PermissionsModule } from './modules/permissions/permissions.module'
 import { RolesModule } from './modules/roles/roles.module'
 import { UsersModule } from './modules/users/users.module'
 import { ProductsModule } from './modules/products/products.module'
+import { CommerceModule } from './modules/commerce/commerce.module'
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { ProductsModule } from './modules/products/products.module'
     AuthModule,
     UsersModule,
     ProductsModule,
+    CommerceModule,
     RolesModule,
     PermissionsModule,
     PartiesModule,

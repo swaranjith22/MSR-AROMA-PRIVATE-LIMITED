@@ -5,7 +5,7 @@ import { generateSync } from 'otplib'
 
 process.loadEnvFile('.env')
 
-const TEST_DATABASE = 'msr_test_auth'
+const TEST_DATABASE = `msr_test_auth_${Date.now()}`
 const TEST_PORT = 4101
 const base = `http://127.0.0.1:${TEST_PORT}/api/v1`
 const origin = 'http://127.0.0.1:3000'
@@ -23,16 +23,10 @@ assert.ok(['127.0.0.1', 'localhost', '::1'].includes(sourceUrl.hostname), 'Integ
 sourceUrl.pathname = `/${TEST_DATABASE}`
 const databaseUrl = sourceUrl.toString()
 
-function dockerPsql(database, sql) {
-  execFileSync('docker', ['compose', 'exec', '-T', 'db', 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'msr', '-d', database, '-c', sql], {
+function createTestDatabase() {
+  execFileSync('docker', ['compose', 'exec', '-T', 'db', 'createdb', '-U', 'msr', TEST_DATABASE], {
     stdio: 'inherit',
   })
-}
-
-function recreateDatabase() {
-  dockerPsql('postgres', `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${TEST_DATABASE}' AND pid <> pg_backend_pid();`)
-  dockerPsql('postgres', `DROP DATABASE IF EXISTS "${TEST_DATABASE}";`)
-  dockerPsql('postgres', `CREATE DATABASE "${TEST_DATABASE}";`)
   execFileSync(process.execPath, ['node_modules/prisma/build/index.js', 'migrate', 'deploy'], {
     env: { ...process.env, DATABASE_URL: databaseUrl },
     stdio: 'inherit',
@@ -133,7 +127,7 @@ let db
 let api
 let serverOutput = ''
 try {
-  recreateDatabase()
+  createTestDatabase()
   db = new PrismaClient({ datasources: { db: { url: databaseUrl } } })
   const users = await seed(db)
   api = spawn(process.execPath, ['dist/main.js'], {
@@ -248,5 +242,5 @@ try {
   if (api && !api.killed) api.kill('SIGTERM')
   if (db) await db.$disconnect()
   if (serverOutput.includes('Unhandled request error')) console.error(serverOutput)
-  // The test database is deliberately retained for failure inspection. The next run recreates only this database.
+  // The isolated test database is retained for inspection and is never reused or deleted.
 }

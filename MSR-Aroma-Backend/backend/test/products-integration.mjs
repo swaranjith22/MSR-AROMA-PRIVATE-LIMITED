@@ -31,6 +31,12 @@ try {
   const privileged = await db.user.create({ data: { companyId: 'test-a', email: 'super_admin@msr.test', name: 'Test Super Admin', role: 'SUPER_ADMIN', passwordHash: hash } })
   const permissions = await db.permission.findMany({ where: { resource: { in: ['products', 'skus', 'units', 'pricing', 'tax_configurations'] }, action: { in: ['CREATE', 'UPDATE'] } } })
   await db.userPermissionOverride.createMany({ data: permissions.map((p) => ({ userId: user.id, permissionId: p.id, allowed: true })) })
+  await db.permission.createMany({ data: ['VIEW', 'CREATE', 'UPDATE'].map((action) => ({ resource: 'parties', action })), skipDuplicates: true })
+  const partyPermissions = await db.permission.findMany({ where: { resource: 'parties', action: { in: ['VIEW', 'CREATE', 'UPDATE'] } } })
+  await db.userPermissionOverride.createMany({ data: partyPermissions.flatMap((permission) => [
+    { userId: user.id, permissionId: permission.id, allowed: true },
+    ...(permission.action === 'VIEW' ? [{ userId: other.id, permissionId: permission.id, allowed: true }] : []),
+  ]) })
   const runtime = new URL(ownerUrl.toString()); runtime.username = 'msr_app'; runtime.password = process.env.APP_DB_PASSWORD
   server = spawn(process.execPath, ['dist/main.js'], { env: { ...process.env, NODE_ENV: 'test', ALLOW_LOCAL_DEV_MFA_OPTIONAL: 'true', DATABASE_URL: runtime.toString(), INTEGRATION_TEST_MODE: 'true', PORT: '4102' }, stdio: ['ignore', 'pipe', 'pipe'] })
   server.stdout.on('data', (v) => { serverLog += v }); server.stderr.on('data', (v) => { serverLog += v })
@@ -92,6 +98,36 @@ try {
   await request('/auth/me', 401, { token: refreshedBody.accessToken })
   await request('/products', 401)
   await request('/products', 403, { token: otherToken, method: 'POST', body: { name: 'Forbidden', kind: 'FINISHED_GOODS' } })
+  const party = await request('/parties', 201, { token, method: 'POST', body: {
+    businessName: 'Test Aroma Dealer',
+    dealerType: 'DISTRIBUTOR',
+    mobile: '+91 98765 43210',
+    email: 'Dealer@Test.example',
+    gstin: '27ABCDE1234F1Z5',
+    state: 'Telangana',
+    district: 'Hyderabad',
+    pincode: '500001',
+    assignedTo: user.id,
+    openingBalancePaise: 50000,
+    openingBalanceDirection: 'DEBIT',
+    creditLimitPaise: 100000,
+    paymentTermsDays: 30,
+  } })
+  assert.match(party.dealerCode, /^DLR-[A-F0-9]{12}$/)
+  assert.equal(party.openingBalancePaise, '50000')
+  assert.equal(party.creditLimitPaise, '100000')
+  assert.equal(party.email, 'dealer@test.example')
+  const dealerPage = await request('/parties/search?search=Aroma&state=Telangana&active=true&page=1&limit=10', 200, { token })
+  assert.equal(dealerPage.total, 1)
+  assert.equal(dealerPage.data[0].id, party.id)
+  await request('/parties', 403, { token: otherToken, method: 'POST', body: { businessName: 'Forbidden Dealer' } })
+  await request(`/parties/${party.id}`, 404, { token: otherToken })
+  assert.equal((await request('/parties/search', 200, { token: otherToken })).total, 0)
+  await request('/parties', 409, { token, method: 'POST', body: { businessName: 'Duplicate GSTIN', gstin: '27ABCDE1234F1Z5' } })
+  await request(`/parties/${party.id}`, 400, { token, method: 'PATCH', body: { version: party.version, parentPartyId: party.id } })
+  const updatedParty = await request(`/parties/${party.id}`, 200, { token, method: 'PATCH', body: { version: party.version, businessName: 'Updated Aroma Dealer' } })
+  assert.equal(updatedParty.version, party.version + 1)
+  await request(`/parties/${party.id}`, 409, { token, method: 'PATCH', body: { version: party.version, businessName: 'Stale dealer update' } })
   const unit = await request('/units', 201, { token, method: 'POST', body: { name: 'Grams', code: 'G' } })
   const product = await request('/products', 201, { token, method: 'POST', body: { name: 'Test turmeric', kind: 'FINISHED_GOODS' } })
   const sku1 = await request(`/products/${product.id}/skus`, 201, { token, method: 'POST', body: { unitId: unit.id, packSize: '100', unitsPerCarton: 10, mrpPaise: 5000, barcode: 'TEST-100' } })
@@ -104,11 +140,24 @@ try {
   await request('/price-lists/items', 201, { token, method: 'POST', body: { skuId: sku1.id, channel: 'DIRECT_CUSTOMER', minimumQuantity: '1', pricePaise: 4200, effectiveFrom: '2026-01-01', taxInclusive: false, reason: 'Synthetic test' } })
   const price = await request(`/pricing/resolve?skuId=${sku1.id}&channel=DIRECT_CUSTOMER&quantity=1&date=2026-12-24`, 200, { token })
   assert.equal(price.pricePaise, '4200')
-  assert.equal((await request('/products', 200, { token })).data.length, 1)
+  const secondProduct = await request('/products', 201, { token, method: 'POST', body: { name: 'Test cumin', kind: 'FINISHED_GOODS' } })
+  await request(`/products/${secondProduct.id}/status`, 200, { token, method: 'PATCH', body: { version: secondProduct.version, active: false } })
+  const firstPage = await request('/products?page=1&limit=1', 200, { token })
+  const secondPage = await request('/products?page=2&limit=1', 200, { token })
+  assert.equal(firstPage.data.length, 1)
+  assert.equal(firstPage.total, 2)
+  assert.equal(secondPage.data.length, 1)
+  const searchPage = await request('/products?search=turmeric&kind=FINISHED_GOODS&active=true', 200, { token })
+  assert.equal(searchPage.total, 1)
+  assert.equal((await request('/products?active=false', 200, { token })).total, 1)
+  await request('/products?active=yes', 400, { token })
+  await request('/products?kind=INVALID', 400, { token })
+  assert.equal((await request('/products', 200, { token })).data.length, 2)
   assert.equal((await request('/products', 200, { token: otherToken })).data.length, 0)
   await request(`/products/${product.id}`, 404, { token: otherToken })
   const rows = await request(`/products/${product.id}/skus`, 200, { token })
   assert.equal(rows.length, 2); assert.equal('manufacturingCostPaise' in rows[0], false)
+  assert.equal(rows[0].product.name, 'Test turmeric')
   await request(`/products/${product.id}`, 200, { token, method: 'PATCH', body: { version: product.version, name: 'Updated turmeric' } })
   await request(`/products/${product.id}`, 409, { token, method: 'PATCH', body: { version: product.version, name: 'Stale update' } })
   const history = await request(`/products/${product.id}/history`, 200, { token })

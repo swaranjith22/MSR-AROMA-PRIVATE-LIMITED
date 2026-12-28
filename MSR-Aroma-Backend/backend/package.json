@@ -8,6 +8,7 @@
     "test:live": "node --env-file=.env test/live.mjs",
     "test:integration": "tsc && node --env-file=.env test/integration.mjs",
     "test:products": "tsc && node --env-file=.env test/products-integration.mjs",
+    "test:commerce": "tsc && node --env-file=.env test/commerce-integration.mjs",
     "test:local-login": "tsc && node --env-file=.env test/local-dev-login.mjs",
     "dev:accounts": "node --env-file=.env scripts/dev-accounts.mjs",
     "provision:product-permissions": "node --env-file=.env dist/provision-product-permissions.js",

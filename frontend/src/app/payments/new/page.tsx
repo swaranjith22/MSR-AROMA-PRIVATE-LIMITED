@@ -2,19 +2,142 @@
 
 import * as React from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { formatPaiseStringINR } from '@/lib/money';
+import { ApiDealer, ApiPayment, commerceApi } from '@/services/commerce-api';
 import { useErpStore } from '@/store/use-erp-store';
-import { formatPaiseINR } from '@/lib/money';
 
-export default function NewPaymentPage(){
- const dealers=useErpStore((s)=>s.dealers);const invoices=useErpStore((s)=>s.invoices);const add=useErpStore((s)=>s.addPayment);const push=useErpStore((s)=>s.pushToast);
- const [dealerId,setDealerId]=React.useState(dealers[0]?.id??'');const [method,setMethod]=React.useState<'Cash'|'UPI'|'Bank Transfer'|'Cheque'>('UPI');const [amount,setAmount]=React.useState('20000');const [reference,setReference]=React.useState('DEMO-PAY-001');
- const dealer=dealers.find((d)=>d.id===dealerId);const posted=invoices.filter((i)=>i.dealerId===dealerId&&i.status==='Approved').reduce((s,i)=>s+i.totalPaise,0);const amountPaise=Math.round((Number(amount)||0)*100);
- const submit=()=>{if(!dealer||amountPaise<=0){push('Validation required','Select a dealer and enter a positive amount.','warning');return;}add({id:`pay-${Date.now()}`,receiptNumber:`MSR-RCP-2026-${String(Date.now()).slice(-4)}`,dealerId:dealer.id,dealerName:dealer.businessName,amountPaise,method,referenceNo:reference,paymentDate:'2026-12-24',status:'Pending Approval',allocations:invoices.filter((i)=>i.dealerId===dealerId&&i.status==='Approved').slice(0,1).map((i)=>({invoiceId:i.id,amountPaise})),notes:'Created in payment prototype.',ledgerPosted:false,chequeNumber:method==='Cheque'?`CHQ-${String(Date.now()).slice(-6)}`:undefined,chequeDate:method==='Cheque'?'2026-12-24':undefined});push('Payment submitted','Pending payments do not reduce outstanding until approval.','success');};
- return <div className="space-y-5"><Button size="sm" variant="ghost" asChild><Link href="/receive-payments"><ArrowLeft className="h-4 w-4"/>Payments</Link></Button><h1 className="text-2xl font-bold">New Payment Collection</h1><div className="grid gap-4 lg:grid-cols-3"><Card className="lg:col-span-2"><CardHeader><CardTitle className="text-base">Collection details</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2"><div><Label>Dealer</Label><Select value={dealerId} onValueChange={setDealerId}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{dealers.map((d)=><SelectItem key={d.id} value={d.id}>{d.businessName}</SelectItem>)}</SelectContent></Select></div><div><Label>Payment method</Label><Select value={method} onValueChange={(v)=>setMethod(v as typeof method)}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="Cash">Cash</SelectItem><SelectItem value="UPI">UPI</SelectItem><SelectItem value="Bank Transfer">Bank Transfer</SelectItem><SelectItem value="Cheque">Cheque</SelectItem></SelectContent></Select></div><div><Label>Amount (₹)</Label><Input type="number" min="0" value={amount} onChange={(e)=>setAmount(e.target.value)}/></div><div><Label>Transaction reference</Label><Input value={reference} onChange={(e)=>setReference(e.target.value)}/></div></CardContent></Card><Card><CardHeader><CardTitle className="text-base">Outstanding preview</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>Approved invoice balance: <strong>{formatPaiseINR(posted)}</strong></p><p>Payment submitted: <strong>{formatPaiseINR(amountPaise)}</strong></p><p className="text-xs text-muted-foreground">Pending or uncleared cheque payments do not reduce outstanding.</p><Button className="mt-3" onClick={submit}>Submit for Approval</Button></CardContent></Card></div></div>;
+function rupeesToPaise(value: string) {
+  if (!/^\d+(?:\.\d{1,2})?$/.test(value)) throw new Error('Enter a valid amount with at most two decimal places.');
+  const [rupees, fractional = ''] = value.split('.');
+  const paise = BigInt(rupees) * 100n + BigInt(fractional.padEnd(2, '0'));
+  if (paise <= 0n) throw new Error('Payment amount must be greater than zero.');
+  return paise.toString();
+}
+
+export default function NewPaymentPage() {
+  const router = useRouter();
+  const pushToast = useErpStore((state) => state.pushToast);
+  const [dealers, setDealers] = React.useState<ApiDealer[]>([]);
+  const [balances, setBalances] = React.useState<Map<string, string>>(new Map());
+  const [dealerId, setDealerId] = React.useState('');
+  const [method, setMethod] = React.useState<ApiPayment['method']>('UPI');
+  const [amount, setAmount] = React.useState('');
+  const [reference, setReference] = React.useState('');
+  const [loading, setLoading] = React.useState(true);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState('');
+
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([commerceApi.dealers(), commerceApi.outstanding()])
+      .then(([dealerRows, outstandingRows]) => {
+        if (!active) return;
+        setDealers(dealerRows);
+        setBalances(new Map(outstandingRows.map((row) => [row.id, row.outstandingPaise])));
+        setDealerId(dealerRows[0]?.id ?? '');
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Dealer balances could not be loaded.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  async function submit() {
+    let amountPaise: string;
+    try {
+      amountPaise = rupeesToPaise(amount);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Payment amount is invalid.');
+      return;
+    }
+    if (!dealerId) {
+      setError('Choose an authorized dealer.');
+      return;
+    }
+    setError('');
+    setSubmitting(true);
+    try {
+      const payment = await commerceApi.createPayment({
+        dealerId,
+        method,
+        amountPaise,
+        collectedAt: new Date().toISOString(),
+        reference: reference.trim(),
+        idempotencyKey: globalThis.crypto.randomUUID(),
+      });
+      pushToast('Payment submitted', `${payment.receiptNumber} is pending approval.`, 'success');
+      router.push('/receive-payments');
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Payment submission failed.';
+      setError(message);
+      pushToast('Payment submission failed', message, 'warning');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const selectedDealer = dealers.find((dealer) => dealer.id === dealerId);
+  const outstandingPaise = balances.get(dealerId) ?? '0';
+
+  return (
+    <div className="space-y-5">
+      <Button size="sm" variant="ghost" asChild><Link href="/receive-payments"><ArrowLeft className="h-4 w-4" />Payments</Link></Button>
+      <div>
+        <h1 className="text-2xl font-bold">New Payment Collection</h1>
+        <p className="text-sm text-muted-foreground">Payments remain pending until approved. Cheques affect balances only after clearance.</p>
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {loading ? (
+        <Card><CardContent className="p-6 text-sm text-muted-foreground">Loading authorized dealers and balances…</CardContent></Card>
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-3">
+          <Card className="lg:col-span-2">
+            <CardHeader><CardTitle className="text-base">Collection details</CardTitle></CardHeader>
+            <CardContent className="grid gap-3 md:grid-cols-2">
+              <div>
+                <Label>Dealer</Label>
+                <Select value={dealerId} onValueChange={setDealerId}>
+                  <SelectTrigger><SelectValue placeholder="Select dealer" /></SelectTrigger>
+                  <SelectContent>{dealers.map((dealer) => <SelectItem key={dealer.id} value={dealer.id}>{dealer.businessName}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>Payment method</Label>
+                <Select value={method} onValueChange={(value) => setMethod(value as ApiPayment['method'])}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="CASH">Cash</SelectItem>
+                    <SelectItem value="UPI">UPI</SelectItem>
+                    <SelectItem value="BANK_TRANSFER">Bank Transfer</SelectItem>
+                    <SelectItem value="CHEQUE">Cheque</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div><Label>Amount (₹)</Label><Input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></div>
+              <div><Label>Transaction reference</Label><Input value={reference} onChange={(event) => setReference(event.target.value)} /></div>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader><CardTitle className="text-base">Dealer balance</CardTitle></CardHeader>
+            <CardContent className="space-y-3 text-sm">
+              <p>Dealer: <strong>{selectedDealer?.businessName ?? '—'}</strong></p>
+              <p>Current outstanding: <strong>{formatPaiseStringINR(outstandingPaise)}</strong></p>
+              <p className="text-xs text-muted-foreground">The backend allocates approved collections to open invoices. Pending and uncleared cheque payments do not reduce this balance.</p>
+              <Button className="w-full" disabled={submitting || loading || !dealers.length} onClick={() => void submit()}>
+                {submitting ? 'Submitting…' : 'Submit for Approval'}
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  );
 }

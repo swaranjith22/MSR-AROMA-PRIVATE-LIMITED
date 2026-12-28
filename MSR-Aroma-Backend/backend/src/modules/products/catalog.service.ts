@@ -9,7 +9,7 @@ import { CatalogNameDto, ConversionDto, PriceCreateDto, SkuCreateDto, SkuUpdateD
 @Injectable()
 export class CatalogService {
   constructor(private readonly db: PrismaService) {}
-  private skuView = { id: true, companyId: true, productId: true, code: true, barcode: true, packSize: true, unitId: true, packagingTypeId: true, unitsPerCarton: true, mrpPaise: true, active: true, version: true, createdAt: true, updatedAt: true } as const
+  private skuView = { id: true, companyId: true, productId: true, code: true, barcode: true, packSize: true, unitId: true, packagingTypeId: true, unitsPerCarton: true, mrpPaise: true, active: true, version: true, createdAt: true, updatedAt: true, product: { select: { name: true } } } as const
   private skuJson<T extends { mrpPaise: bigint }>(value: T) { return { ...value, mrpPaise: value.mrpPaise.toString() } }
   private async audit(tx: Prisma.TransactionClient, actor: AuthenticatedUser, action: string, id: string) {
     await tx.auditLog.create({ data: { companyId: actor.companyId, actorId: actor.id, action, module: 'products', entityType: 'Catalog', entityId: id, requestId: randomUUID() } })

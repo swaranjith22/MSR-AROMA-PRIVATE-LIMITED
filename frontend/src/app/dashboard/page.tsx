@@ -1,9 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import { Download, Info } from 'lucide-react';
+import { Download, FileText, Info } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ROLE_PERSONAS } from '@/constants/navigation';
 import { getDashboardDataSync } from '@/services/dashboard.service';
 import { useErpStore } from '@/store/use-erp-store';
@@ -33,6 +34,24 @@ export default function BusinessDashboardPage() {
   // without displaying developer testing controls in the client UI.
   const [uiState, setUiState] = React.useState<'ready' | 'loading' | 'error'>('ready');
   const [quickCreateKind, setQuickCreateKind] = React.useState<QuickCreateKind>(null);
+  const [reportOpen, setReportOpen] = React.useState(false);
+  const [reportPeriod, setReportPeriod] = React.useState('15');
+
+  const reportDates = React.useMemo(() => {
+    const end = new Date();
+    end.setHours(0, 0, 0, 0);
+    const start = new Date(end);
+    if (reportPeriod === 'month') {
+      start.setDate(1);
+      end.setDate(0);
+      start.setMonth(start.getMonth() - 1);
+    } else {
+      end.setDate(end.getDate() - 1);
+      start.setDate(start.getDate() - Number(reportPeriod));
+    }
+    const format = (date: Date) => date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    return `${format(start)} – ${format(end)}`;
+  }, [reportPeriod, reportOpen]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -70,6 +89,49 @@ export default function BusinessDashboardPage() {
     [filters, role, financialYear]
   );
 
+  const downloadSummary = async () => {
+    try {
+      const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+      ]);
+      const doc = new jsPDF();
+      const pdfText = (value: string) => value.replace(/₹/g, 'Rs. ').replace(/[–—]/g, '-');
+      const dateLabels: Record<string, string> = {
+        today: 'Today (24/12/2026)', yesterday: 'Yesterday (23/12/2026)',
+        this_week: 'This week', this_month: 'This month (Dec 2026)',
+        this_quarter: 'This quarter (Q3 FY26-27)', financial_year: 'Financial year',
+        custom: `Custom: ${filters.customFrom || 'not set'} to ${filters.customTo || 'not set'}`,
+      };
+      doc.setFontSize(16);
+      doc.text('MSR AROMA - Dashboard Summary', 14, 18);
+      doc.setFontSize(9);
+      doc.text('DEMONSTRATION DATA - not a financial statement', 14, 25);
+      doc.text(pdfText(`Generated: ${new Date().toLocaleString('en-IN')} | ${financialYear}`), 14, 31);
+      const filterLines = [
+        `Period: ${dateLabels[filters.datePreset]}`,
+        `State: ${filters.state} | District: ${filters.district}`,
+        `Employee: ${filters.employee} | Dealer: ${filters.dealer}`,
+        `Product: ${filters.product} | Warehouse: ${filters.warehouse}`,
+      ];
+      doc.text(filterLines.map(pdfText), 14, 38);
+      autoTable(doc, {
+        startY: 58,
+        head: [['Dashboard metric', 'Value', 'Details']],
+        body: [
+          ...payload.primaryKpis.map((item) => [item.label, `Rs. ${new Intl.NumberFormat('en-IN').format(item.value)}`, item.comparisonLabel]),
+          ...payload.secondaryMetrics.map((item) => [item.label, item.fullValueTooltip ?? item.valueDisplay, item.subtext]),
+        ].map((row) => row.map(pdfText)),
+        styles: { fontSize: 9 },
+        headStyles: { fillColor: [6, 95, 70] },
+      });
+      doc.save('msr-aroma-dashboard-summary.pdf');
+      pushToast('Summary download started', 'Your dashboard summary PDF is being downloaded.', 'success');
+    } catch {
+      pushToast('Download failed', 'Please try exporting the summary again.', 'warning');
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Page Header */}
@@ -95,16 +157,16 @@ export default function BusinessDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {(currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'ADMIN') && (
+            <Button size="sm" onClick={() => setReportOpen(true)}>
+              <FileText className="h-3.5 w-3.5" />
+              Create report for CA
+            </Button>
+          )}
           <Button
             variant="outline"
             size="sm"
-            onClick={() =>
-              pushToast(
-                'Executive Summary Exported (Demo)',
-                `Prepared ${financialYear} dashboard report for ${displayRole}.`,
-                'success'
-              )
-            }
+            onClick={downloadSummary}
           >
             <Download className="h-3.5 w-3.5" />
             Export Summary
@@ -176,6 +238,33 @@ export default function BusinessDashboardPage() {
           if (!open) setQuickCreateKind(null);
         }}
       />
+      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create report for CA</DialogTitle>
+            <DialogDescription>Choose the period to include in the report.</DialogDescription>
+          </DialogHeader>
+          <fieldset className="space-y-3">
+            <legend className="mb-2 text-sm font-medium">Report period</legend>
+            {[
+              { value: '15', label: 'Last 15 days' },
+              { value: '7', label: 'Last week (previous 7 days)' },
+              { value: 'month', label: 'Last month (previous calendar month)' },
+            ].map((option) => (
+              <label key={option.value} className="flex cursor-pointer items-center gap-3 rounded-md border p-3 text-sm">
+                <input type="radio" name="report-period" value={option.value} checked={reportPeriod === option.value} onChange={() => setReportPeriod(option.value)} />
+                {option.label}
+              </label>
+            ))}
+          </fieldset>
+          <p className="text-sm">Selected dates: <strong>{reportDates}</strong></p>
+          <p className="text-sm">Delivery: <strong>WhatsApp and CA portal</strong></p>
+          <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+            Report generation and delivery to the CA are not connected yet. No report will be sent from this demo.
+          </p>
+          <Button disabled>Send to CA</Button>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

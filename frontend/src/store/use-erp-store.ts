@@ -125,6 +125,8 @@ export interface ToastNotice {
   tone: 'success' | 'warning' | 'info';
 }
 
+const THEME_STORAGE_KEY = 'msr_erp_theme';
+
 const DEFAULT_FILTERS: DashboardFilters = {
   datePreset: 'this_month',
   customFrom: '2026-12-01',
@@ -429,6 +431,14 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
   documents: INITIAL_DOCUMENTS,
 
   hydrateSession: async () => {
+    let theme: 'light' | 'dark' = 'light';
+    try {
+      if (typeof window !== 'undefined' && window.localStorage.getItem(THEME_STORAGE_KEY) === 'dark') theme = 'dark';
+    } catch {
+      // Use the default when browser storage is unavailable.
+    }
+    if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', theme === 'dark');
+    set({ theme });
     try {
       const user = await apiClient.restoreSession();
       if (user) get().acceptApiUser(user);
@@ -500,6 +510,11 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
       const next = s.theme === 'light' ? 'dark' : 'light';
       if (typeof document !== 'undefined') {
         document.documentElement.classList.toggle('dark', next === 'dark');
+      }
+      try {
+        if (typeof window !== 'undefined') window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // The theme still works for this session if storage is unavailable.
       }
       return { theme: next };
     }),

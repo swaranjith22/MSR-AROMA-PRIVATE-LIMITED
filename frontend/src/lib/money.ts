@@ -63,6 +63,17 @@ export function formatPaiseINR(paise: number, forceDecimals = false): string {
   }).format(rupees)}`;
 }
 
+export function formatPaiseStringINR(paise: string, forceDecimals = false): string {
+  if (!/^-?\d+$/.test(paise)) throw new TypeError('Paise amount must be an integer string.');
+  const amount = BigInt(paise);
+  const negative = amount < 0n;
+  const absolute = negative ? -amount : amount;
+  const rupees = absolute / 100n;
+  const cents = Number(absolute % 100n);
+  const decimals = forceDecimals || cents !== 0 ? `.${String(cents).padStart(2, '0')}` : '';
+  return `₹${negative ? '-' : ''}${new Intl.NumberFormat('en-IN').format(rupees)}${decimals}`;
+}
+
 export function formatPaiseCompact(paise: number): string {
   const absPaise = Math.abs(paise);
   if (absPaise >= 1_000_000_000) {
