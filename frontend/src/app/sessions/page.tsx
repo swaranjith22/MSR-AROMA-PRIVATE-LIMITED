@@ -58,17 +58,16 @@ export default function SessionsPage() {
         <CardHeader><CardTitle className="text-base">Your sessions</CardTitle></CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full min-w-[800px] text-xs">
-            <thead className="bg-muted/40"><tr>{['Started','Expires','Device','IP address','MFA','Session'].map((heading) => <th key={heading} className="px-3 py-2 text-left">{heading}</th>)}</tr></thead>
+            <thead className="bg-muted/40"><tr>{['Started','Expires','Device','IP address','Session'].map((heading) => <th key={heading} className="px-3 py-2 text-left">{heading}</th>)}</tr></thead>
             <tbody>
-              {loading ? <tr><td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">Loading sessions…</td></tr> :
-                sessions.length === 0 ? <tr><td colSpan={6} className="px-3 py-6 text-center text-muted-foreground">No active sessions found.</td></tr> :
+              {loading ? <tr><td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">Loading sessions…</td></tr> :
+                sessions.length === 0 ? <tr><td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">No active sessions found.</td></tr> :
                   sessions.map((session) => (
                     <tr key={session.id} className="border-t">
                       <td className="px-3 py-3">{new Date(session.createdAt).toLocaleString()}</td>
                       <td className="px-3 py-3">{new Date(session.expiresAt).toLocaleString()}</td>
                       <td className="max-w-64 break-words px-3 py-3">{session.userAgent ?? 'Unknown device'}</td>
                       <td className="px-3 py-3 font-mono">{session.ipAddress ?? '—'}</td>
-                      <td className="px-3 py-3">{session.mfaVerified ? 'Verified' : 'Not required'}</td>
                       <td className="px-3 py-3">
                         <div className="flex items-center gap-2">
                           {session.current && <Badge variant="success">Current</Badge>}

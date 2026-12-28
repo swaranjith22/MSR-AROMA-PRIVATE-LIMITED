@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { hashPassword, randomToken } from './core'
 import { provisionProductPermissions } from './modules/products/product-permissions'
 import { provisionCommercePermissions } from './modules/commerce/commerce-permissions'
+import { provisionErpCompletionPermissions } from './modules/permissions/erp-completion-permissions'
 
 const db = new PrismaClient()
 
@@ -183,6 +184,7 @@ async function seed() {
   if (mappings.length) await db.rolePermission.createMany({ data: mappings, skipDuplicates: true })
   await provisionProductPermissions(db)
   await provisionCommercePermissions(db)
+  await provisionErpCompletionPermissions(db)
 
   for (const account of newlyCreated) {
     console.log(`New local development login (save now; shown only once): ${account.email} ${account.password}`)

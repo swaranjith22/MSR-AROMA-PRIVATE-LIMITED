@@ -23,8 +23,8 @@ function isLocalSyntheticAccount(user: { companyId: string; email: string; role:
     DEVELOPMENT_ACCOUNTS.some((account) => account.email === user.email && account.role === user.role)
 }
 
-export function localDevelopmentMfaOptional(user: { companyId: string; email: string; role: string }) {
-  return process.env.ALLOW_LOCAL_DEV_MFA_OPTIONAL === 'true' && isLocalSyntheticAccount(user)
+export function localDevelopmentAccountsVisible() {
+  return isLocalDevelopmentDatabase() && (!process.env.APP_ENV || process.env.APP_ENV === 'development')
 }
 
 export function localDevelopmentShortPasswordsAllowed(user: { companyId: string; email: string; role: string }) {

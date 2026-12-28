@@ -4,12 +4,12 @@ import {
   Delete,
   Get,
   HttpCode,
+  NotFoundException,
   Param,
   Post,
   Req,
   Res,
   UnauthorizedException,
-  NotFoundException,
 } from '@nestjs/common'
 import { ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger'
 import { Request, Response } from 'express'
@@ -17,24 +17,18 @@ import {
   AuthenticatedOnly,
   AuthenticatedRequest,
   CurrentUser,
-  OptionalAuth,
   Public,
 } from '../../common/decorators/access.decorator'
 import { AuthenticatedUser } from '../../common/decorators/access.decorator'
 import {
   ChangePasswordDto,
-  ChallengeDto,
   ForgotPasswordDto,
   LoginDto,
-  MfaCodeDto,
-  MfaDisableDto,
-  MfaSetupDto,
-  RecoveryDto,
   ResetPasswordDto,
 } from './auth.dto'
 import { AuthService, AuthSessionResult } from './auth.service'
 import { allowedOrigins } from '../../common/utils/config'
-import { DEVELOPMENT_ACCOUNTS, localDevelopmentMfaOptional } from './development-accounts'
+import { DEVELOPMENT_ACCOUNTS, localDevelopmentAccountsVisible } from './development-accounts'
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -44,18 +38,18 @@ export class AuthController {
   @Public()
   @Get('development-accounts')
   developmentAccounts() {
-    if (!localDevelopmentMfaOptional({ companyId: 'demo', ...DEVELOPMENT_ACCOUNTS[0] })) throw new NotFoundException()
+    if (!localDevelopmentAccountsVisible()) throw new NotFoundException()
     return DEVELOPMENT_ACCOUNTS
   }
 
   @Public()
   @Post('login')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Authenticate using email, password and (when required) MFA' })
+  @ApiOperation({ summary: 'Authenticate using email/employee ID and password' })
   async login(@Body() body: LoginDto, @Req() request: Request, @Res({ passthrough: true }) response: Response) {
     const result = await this.auth.login(body, request)
-    if ('session' in result) this.setRefreshCookie(response, result)
-    return 'response' in result ? result.response : result
+    this.setRefreshCookie(response, result)
+    return result.response
   }
 
   @Public()
@@ -144,63 +138,6 @@ export class AuthController {
   @Delete('sessions/:id')
   async revokeSession(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string, @Req() request: Request) {
     return this.auth.revokeSession(user, id, request)
-  }
-
-  @OptionalAuth()
-  @Post('mfa/setup')
-  @HttpCode(200)
-  async mfaSetup(
-    @Body() body: MfaSetupDto,
-  ) {
-    return this.auth.setupMfa(undefined, body.challengeToken)
-  }
-
-  @OptionalAuth()
-  @Post('mfa/verify')
-  @HttpCode(200)
-  async mfaVerify(
-    @CurrentUser() user: AuthenticatedUser | undefined,
-    @Body() body: MfaCodeDto,
-    @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    const result = await this.auth.verifyMfa(user, body, request)
-    if (result && 'session' in result) this.setRefreshCookie(response, result)
-    return result && 'response' in result ? result.response : result
-  }
-
-  @OptionalAuth()
-  @Post('mfa/enable')
-  @HttpCode(200)
-  async mfaEnable(
-    @CurrentUser() user: AuthenticatedUser | undefined,
-    @Body() body: MfaCodeDto,
-    @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    const result = await this.auth.enableMfa(user, body, request)
-    if ('session' in result) this.setRefreshCookie(response, result)
-    return 'response' in result ? result.response : result
-  }
-
-  @AuthenticatedOnly()
-  @Post('mfa/disable')
-  @HttpCode(200)
-  async mfaDisable(@CurrentUser() user: AuthenticatedUser, @Body() body: MfaDisableDto, @Req() request: Request) {
-    return this.auth.disableMfa(user, body.code, request)
-  }
-
-  @Public()
-  @Post('mfa/recovery')
-  @HttpCode(200)
-  async mfaRecovery(
-    @Body() body: RecoveryDto,
-    @Req() request: Request,
-    @Res({ passthrough: true }) response: Response,
-  ) {
-    const result = await this.auth.recoverMfa(body, request)
-    this.setRefreshCookie(response, result)
-    return result.response
   }
 
   private setRefreshCookie(response: Response, result: AuthSessionResult) {

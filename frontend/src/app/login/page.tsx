@@ -8,7 +8,6 @@ import { z } from 'zod';
 import {
   AlertCircle,
   ArrowRight,
-  CheckCircle2,
   Eye,
   EyeOff,
   Loader2,
@@ -84,20 +83,12 @@ export default function LoginPage() {
   const theme = useErpStore((s) => s.theme);
   const toggleTheme = useErpStore((s) => s.toggleTheme);
   const loginWithCredentials = useErpStore((s) => s.loginWithCredentials);
-  const acceptApiUser = useErpStore((s) => s.acceptApiUser);
   const pushToast = useErpStore((s) => s.pushToast);
 
   const [showPassword, setShowPassword] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [forgotOpen, setForgotOpen] = React.useState(false);
-  const [mfaChallenge, setMfaChallenge] = React.useState<string | null>(null);
-  const [mfaSetupRequired, setMfaSetupRequired] = React.useState(false);
-  const [mfaSecret, setMfaSecret] = React.useState('');
-  const [mfaCode, setMfaCode] = React.useState('');
-  const [mfaBusy, setMfaBusy] = React.useState(false);
   const [developmentAccounts, setDevelopmentAccounts] = React.useState<Array<{ role: string; email: string }>>([]);
-  const [useRecoveryCode, setUseRecoveryCode] = React.useState(false);
-  const [recoveryCodes, setRecoveryCodes] = React.useState<string[]>([]);
   const [forgotEmail, setForgotEmail] = React.useState('');
   const [resetToken, setResetToken] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('');
@@ -128,10 +119,10 @@ export default function LoginPage() {
   }, []);
 
   React.useEffect(() => {
-    if (isAuthenticated && currentUser && !mfaChallenge && recoveryCodes.length === 0) {
+    if (isAuthenticated && currentUser) {
       router.replace(currentUser.mustChangePassword ? '/change-password' : getDefaultRouteForRole(currentUser.role));
     }
-  }, [currentUser, isAuthenticated, mfaChallenge, recoveryCodes.length, router]);
+  }, [currentUser, isAuthenticated, router]);
 
   const onSubmit = async (values: LoginFormValues) => {
     setAuthError(null);
@@ -144,55 +135,8 @@ export default function LoginPage() {
       setAuthError(result.error);
       return;
     }
-    if (result.mfaRequired && result.challengeToken) {
-      setMfaChallenge(result.challengeToken);
-      setMfaSetupRequired(result.setupRequired === true);
-      if (result.setupRequired) {
-        try {
-          const setup = await apiClient.setupMfa(result.challengeToken);
-          setMfaSecret(setup.secret);
-        } catch (error) {
-          setAuthError(error instanceof ApiError ? error.message : 'Could not initialize MFA setup.');
-          setMfaChallenge(null);
-        }
-      }
-      return;
-    }
     pushToast('Signed in', 'Authenticated by the MSR AROMA API.', 'success');
-    router.push(result.redirectTo);
-  };
-
-  const handleMfaSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!mfaChallenge || mfaBusy) return;
-    if (!useRecoveryCode && !/^\d{6}$/.test(mfaCode)) {
-      setAuthError('Authenticator code must be exactly six digits.');
-      return;
-    }
-    setMfaBusy(true);
-    setAuthError(null);
-    try {
-      let result;
-      if (useRecoveryCode) {
-        result = await apiClient.recoverMfa(mfaChallenge, mfaCode);
-      } else if (mfaSetupRequired) {
-        result = await apiClient.enableMfa(mfaChallenge, mfaCode);
-      } else {
-        result = await apiClient.verifyMfa(mfaChallenge, mfaCode);
-      }
-      const user = await apiClient.me();
-      acceptApiUser(user);
-      if (result.recoveryCodes?.length) {
-        setRecoveryCodes(result.recoveryCodes);
-        return;
-      }
-      pushToast('MFA verified', 'Your secure session is active.', 'success');
-      router.replace(user.mustChangePassword ? '/change-password' : getDefaultRouteForRole(user.role));
-    } catch (error) {
-      setAuthError(error instanceof ApiError ? error.message : 'Could not verify the authentication code.');
-    } finally {
-      setMfaBusy(false);
-    }
+    router.replace(result.redirectTo);
   };
 
   const handleForgotPassword = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -347,87 +291,41 @@ export default function LoginPage() {
               </div>
             )}
 
-            {recoveryCodes.length > 0 ? (
-              <div className="space-y-4">
-                <div className="flex items-center gap-2 text-sm font-semibold">
-                  <CheckCircle2 className="h-5 w-5 text-primary" />
-                  Save your recovery codes
-                </div>
-                <p className="text-xs text-muted-foreground">These one-time codes are shown only now. Store them somewhere secure before continuing.</p>
-                <div className="grid grid-cols-2 gap-2 rounded-md border bg-secondary/40 p-3 font-mono text-xs">
-                  {recoveryCodes.map((code) => <span key={code}>{code}</span>)}
-                </div>
-                <Button type="button" className="w-full" onClick={() => {
-                  const user = useErpStore.getState().currentUser;
-                  setRecoveryCodes([]);
-                  router.replace(user?.mustChangePassword ? '/change-password' : getDefaultRouteForRole(user?.role ?? 'SUPER_ADMIN'));
-                }}>
-                  I saved the codes
-                </Button>
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+              {developmentAccounts.length > 0 && <div className="space-y-1.5">
+                <Label htmlFor="development-account">Development account</Label>
+                <select id="development-account" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" defaultValue="" onChange={(event) => { if (event.target.value) setValue('identifier', event.target.value, { shouldValidate: true }); }}>
+                  <option value="">Select a development role</option>
+                  {developmentAccounts.map((account) => <option key={account.email} value={account.email}>{account.role.replaceAll('_', ' ')} — {account.email}</option>)}
+                </select>
+                <p className="text-xs text-muted-foreground">Select an account, then enter its password. Passwords are not shown.</p>
+              </div>}
+              <div className="space-y-1.5">
+                <Label htmlFor="identifier">Email / Employee ID</Label>
+                <Input id="identifier" type="text" autoComplete="username" placeholder="Email or employee ID" aria-invalid={!!errors.identifier} {...register('identifier')} />
+                {errors.identifier && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errors.identifier.message}</p>}
               </div>
-            ) : mfaChallenge ? (
-              <form onSubmit={handleMfaSubmit} className="space-y-4">
-                <h3 className="font-semibold">{mfaSetupRequired ? 'Set up authenticator MFA' : 'Verify your identity'}</h3>
-                {mfaSetupRequired && mfaSecret && (
-                  <div className="space-y-2 rounded-md border bg-secondary/40 p-3 text-xs">
-                    <p>Enter this secret into your authenticator app:</p>
-                    <code className="block break-all font-mono">{mfaSecret}</code>
-                  </div>
-                )}
-                <div className="space-y-1.5">
-                  <Label htmlFor="mfa-code">{useRecoveryCode ? 'Recovery code' : 'Authenticator code'}</Label>
-                  <Input id="mfa-code" autoComplete="one-time-code" inputMode={useRecoveryCode ? 'text' : 'numeric'} maxLength={useRecoveryCode ? 32 : 6} value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} required />
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password">Password</Label>
+                  <button type="button" onClick={() => setForgotOpen(true)} className="text-xs font-medium text-primary hover:underline">Forgot password?</button>
                 </div>
-                {!mfaSetupRequired && (
-                  <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => setUseRecoveryCode((value) => !value)}>
-                    {useRecoveryCode ? 'Use authenticator code' : 'Use a recovery code'}
+                <div className="relative">
+                  <Input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" className="pr-10" aria-invalid={!!errors.password} {...register('password')} />
+                  <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground">
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
-                )}
-                <Button className="w-full" disabled={mfaBusy || !mfaCode.trim()}>
-                  <ShieldCheck className="h-4 w-4" />
-                  {mfaSetupRequired ? 'Enable MFA and continue' : 'Verify and sign in'}
-                </Button>
-                <Button type="button" variant="outline" className="w-full" disabled={mfaBusy} onClick={() => {
-                  setMfaChallenge(null); setMfaSecret(''); setMfaCode(''); setMfaSetupRequired(false); setUseRecoveryCode(false); setAuthError(null);
-                }}>Back to Login</Button>
-              </form>
-            ) : (
-              <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
-                {developmentAccounts.length > 0 && <div className="space-y-1.5">
-                  <Label htmlFor="development-account">Development account</Label>
-                  <select id="development-account" className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" defaultValue="" onChange={(event) => { if (event.target.value) setValue('identifier', event.target.value, { shouldValidate: true }); }}>
-                    <option value="">Select a development role</option>
-                    {developmentAccounts.map((account) => <option key={account.email} value={account.email}>{account.role.replaceAll('_', ' ')} — {account.email}</option>)}
-                  </select>
-                  <p className="text-xs text-muted-foreground">Select an account, then enter its password. Passwords are not shown.</p>
-                </div>}
-                <div className="space-y-1.5">
-                  <Label htmlFor="identifier">Email / Employee ID</Label>
-                  <Input id="identifier" type="text" autoComplete="username" placeholder="Email or employee ID" aria-invalid={!!errors.identifier} {...register('identifier')} />
-                  {errors.identifier && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errors.identifier.message}</p>}
                 </div>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <Label htmlFor="password">Password</Label>
-                    <button type="button" onClick={() => setForgotOpen(true)} className="text-xs font-medium text-primary hover:underline">Forgot password?</button>
-                  </div>
-                  <div className="relative">
-                    <Input id="password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" placeholder="Enter your password" className="pr-10" aria-invalid={!!errors.password} {...register('password')} />
-                    <button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground">
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  {errors.password && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errors.password.message}</p>}
-                </div>
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <input type="checkbox" className="h-4 w-4 rounded border-input accent-primary" {...register('rememberMe')} />
-                  Keep me signed in on this browser
-                </label>
-                <Button type="submit" className="w-full h-10" disabled={isSubmitting || !hydrated}>
-                  {isSubmitting ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in...</> : !hydrated ? 'Checking session...' : <>Sign in<ArrowRight className="h-4 w-4" /></>}
-                </Button>
-              </form>
-            )}
+                {errors.password && <p className="text-[11px] font-medium text-red-600 dark:text-red-400">{errors.password.message}</p>}
+              </div>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <input type="checkbox" className="h-4 w-4 rounded border-input accent-primary" {...register('rememberMe')} />
+                Keep me signed in on this browser
+              </label>
+              <Button type="submit" className="w-full h-10" disabled={isSubmitting || !hydrated}>
+                {isSubmitting ? <><Loader2 className="h-4 w-4 animate-spin" />Signing in...</> : !hydrated ? 'Checking session...' : <>Sign in<ArrowRight className="h-4 w-4" /></>}
+              </Button>
+            </form>
           </Card>
 
           <p className="text-center text-[11px] text-muted-foreground">

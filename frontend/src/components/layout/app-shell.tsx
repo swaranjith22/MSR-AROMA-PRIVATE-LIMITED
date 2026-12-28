@@ -41,8 +41,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // The login page must be allowed to display newly issued MFA recovery
-    // codes before it redirects a first-time user to change their password.
     if (currentUser.mustChangePassword && pathname !== '/change-password' && pathname !== '/login') {
       router.replace('/change-password');
       return;

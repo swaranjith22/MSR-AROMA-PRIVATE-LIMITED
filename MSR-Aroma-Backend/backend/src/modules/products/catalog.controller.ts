@@ -33,6 +33,10 @@ export class CatalogController {
   createPackaging(@CurrentUser() actor: AuthenticatedUser, @Body() body: CatalogNameDto) { return this.catalog.createName(actor, 'packaging', body) }
   @Post('price-lists/items') @RequirePermission('pricing', PermissionAction.CREATE)
   createPrice(@CurrentUser() actor: AuthenticatedUser, @Body() body: PriceCreateDto) { return this.catalog.createPrice(actor, body) }
+  @Get('price-lists/history') @RequirePermission('pricing', PermissionAction.VIEW)
+  priceHistory(@CurrentUser() actor: AuthenticatedUser, @Query('skuId') skuId?: string, @Query('productId') productId?: string) {
+    return this.catalog.priceHistory(actor, { skuId, productId })
+  }
   @Get('pricing/resolve') @RequirePermission('pricing', PermissionAction.VIEW)
   resolve(@CurrentUser() actor: AuthenticatedUser, @Query() query: Record<string, string>) { return this.catalog.resolve(actor, query) }
   @Get('unit-conversions') @RequirePermission('units', PermissionAction.VIEW)

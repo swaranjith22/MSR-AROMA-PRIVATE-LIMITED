@@ -299,11 +299,13 @@ export function canAccessRoute(role: CanonicalRole, pathname: string, permission
     return (
       EMPLOYEE_ALLOWED_ROUTES.has(pathname) ||
       pathname.startsWith('/dealers/') ||
+      pathname.startsWith('/sales-orders') ||
+      pathname.startsWith('/sales-invoices') ||
       pathname.startsWith('/sales/orders') ||
       pathname.startsWith('/sales/invoices') ||
       pathname.startsWith('/sales/returns') ||
       pathname.startsWith('/sales/credit-notes') ||
-      pathname.startsWith('/payments/') ||
+      pathname.startsWith('/payments') ||
       pathname === '/products' ||
       pathname.startsWith('/products/')
     );
@@ -329,6 +331,8 @@ export function canAccessRoute(role: CanonicalRole, pathname: string, permission
       pathname === '/approvals' ||
       pathname === '/dealers' ||
       pathname.startsWith('/dealers/') ||
+      pathname === '/products' ||
+      pathname.startsWith('/products/') ||
       pathname === '/notifications' ||
       pathname === '/user-guide'
     );

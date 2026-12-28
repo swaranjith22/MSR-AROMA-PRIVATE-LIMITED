@@ -64,8 +64,6 @@ model User {
   customerAssignments  UserCustomerAssignment[]
   passwordResetTokens  PasswordResetToken[]
   loginAttempts        LoginAttempt[]
-  mfaConfiguration     MfaConfiguration?
-  mfaRecoveryCodes     MfaRecoveryCode[]
   refreshTokens        RefreshToken[]
   auditLogs            AuditLog[]                @relation("AuditActor")
   productsCreated      Product[]                 @relation("ProductCreator")
@@ -77,6 +75,7 @@ model User {
   priceHistoryEntries  PriceHistory[]            @relation("PriceHistoryActor")
   taxesCreated         ProductTaxConfiguration[] @relation("TaxCreator")
   taxesVerified        ProductTaxConfiguration[] @relation("TaxVerifier")
+  monthlyTargets       EmployeeMonthlyTarget[]
 
   @@unique([companyId, id])
   @@unique([companyId, employeeId])
@@ -112,6 +111,13 @@ model Company {
   salesReturnItems      SalesReturnItem[]
   customerLedgerEntries CustomerLedgerEntry[]
   approvalRequests      ApprovalRequest[]
+  employeeTargets       EmployeeMonthlyTarget[]
+  salesOrders           SalesOrder[]
+  salesOrderItems       SalesOrderItem[]
+  creditNotes           CreditNote[]
+  approvalPolicies      ApprovalPolicy[]
+  communicationTemplates CommunicationTemplate[]
+  communicationLogs     CommunicationLog[]
 
   @@index([active])
 }
@@ -288,6 +294,7 @@ model SKU {
   salesReturnItems       SalesReturnItem[]
   stockBalances          StockBalance[]
   stockMovements         StockMovement[]
+  salesOrderItems        SalesOrderItem[]
 
   @@unique([companyId, id])
   @@unique([companyId, code])
@@ -475,7 +482,6 @@ model Session {
   revokedAt     DateTime?
   userAgent     String?
   ipAddress     String?
-  mfaVerified   Boolean        @default(false)
   rememberMe    Boolean        @default(false)
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   refreshTokens RefreshToken[]
@@ -525,27 +531,6 @@ model LoginAttempt {
 
   @@index([email, createdAt])
   @@index([ipAddress, createdAt])
-}
-
-model MfaConfiguration {
-  id               String    @id @default(uuid())
-  userId           String    @unique
-  secretEncrypted  String
-  enabledAt        DateTime?
-  lastVerifiedStep BigInt?
-  createdAt        DateTime  @default(now())
-  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-}
-
-model MfaRecoveryCode {
-  id        String    @id @default(uuid())
-  userId    String
-  digest    String    @unique
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@index([userId, usedAt])
 }
 
 model AuditLog {
@@ -609,6 +594,9 @@ model Party {
   salesReturns            SalesReturn[]
   ledgerEntries           CustomerLedgerEntry[]
   priceLists              PriceList[]
+  salesOrders             SalesOrder[]
+  creditNotes             CreditNote[]
+  communicationLogs       CommunicationLog[]
 
   @@unique([companyId, id])
   @@unique([companyId, dealerCode])
@@ -666,6 +654,24 @@ enum StockMovementKind {
   RETURN
   ADJUSTMENT
   DAMAGED
+  EXPIRED
+  QUARANTINE
+  TRANSFER_OUT
+  TRANSFER_IN
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  CONFIRMED
+  PARTIALLY_FULFILLED
+  FULFILLED
+  CANCELLED
+}
+
+enum CreditNoteStatus {
+  ISSUED
+  REVERSED
 }
 
 enum ApprovalStatus {
@@ -680,6 +686,31 @@ model CompanySettings {
   defaultGstRateBasisPoints Int      @default(0)
   maxDiscountBasisPoints    Int      @default(0)
   defaultWarehouseId        String?
+  companyName               String   @default("MSR AROMA PRIVATE LIMITED")
+  tradeName                 String   @default("MSR AROMA")
+  tagline                   String   @default("PURITY IS OUR PROMISE")
+  logoUrl                   String   @default("")
+  gstin                     String   @default("")
+  pan                       String   @default("")
+  address                   String   @default("")
+  city                      String   @default("")
+  state                     String   @default("")
+  pincode                   String   @default("")
+  phone                     String   @default("")
+  email                     String   @default("")
+  financialYear             String   @default("FY 2026-27")
+  invoicePrefix             String   @default("INV-")
+  nextInvoiceSequence       Int      @default(1)
+  receiptPrefix             String   @default("RCT-")
+  nextReceiptSequence       Int      @default(1)
+  creditNotePrefix          String   @default("CN-")
+  documentFooter            String   @default("Thank you for your business.")
+  bankName                  String   @default("")
+  bankAccountName           String   @default("")
+  bankAccountNumber         String   @default("")
+  bankIfsc                  String   @default("")
+  bankBranch                String   @default("")
+  defaultPaymentTermsDays   Int      @default(15)
   updatedById               String?
   version                   Int      @default(1)
   createdAt                 DateTime @default(now())
@@ -694,6 +725,9 @@ model Warehouse {
   companyId      String
   code           String
   name           String
+  address        String          @default("")
+  city           String          @default("")
+  state          String          @default("")
   active         Boolean         @default(true)
   version        Int             @default(1)
   createdAt      DateTime        @default(now())
@@ -701,6 +735,7 @@ model Warehouse {
   company        Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   stockBalances  StockBalance[]
   stockMovements StockMovement[]
+  salesOrders    SalesOrder[]
 
   @@unique([companyId, id])
   @@unique([companyId, code])
@@ -708,18 +743,23 @@ model Warehouse {
 }
 
 model StockBalance {
-  id          String    @id @default(uuid())
-  companyId   String
-  skuId       String
-  warehouseId String
-  batchNo     String    @default("")
-  expiryDate  DateTime? @db.Date
-  quantity    Decimal   @default(0) @db.Decimal(18, 3)
-  version     Int       @default(1)
-  updatedAt   DateTime  @updatedAt
-  company     Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  sku         SKU       @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
-  warehouse   Warehouse @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
+  id                  String    @id @default(uuid())
+  companyId           String
+  skuId               String
+  warehouseId         String
+  batchNo             String    @default("")
+  manufacturingDate   DateTime? @db.Date
+  expiryDate          DateTime? @db.Date
+  quantity            Decimal   @default(0) @db.Decimal(18, 3)
+  quarantinedQuantity Decimal   @default(0) @db.Decimal(18, 3)
+  damagedQuantity     Decimal   @default(0) @db.Decimal(18, 3)
+  expiredQuantity     Decimal   @default(0) @db.Decimal(18, 3)
+  reorderLevel        Decimal   @default(0) @db.Decimal(18, 3)
+  version             Int       @default(1)
+  updatedAt           DateTime  @updatedAt
+  company             Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sku                 SKU       @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+  warehouse           Warehouse @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
 
   @@unique([companyId, id])
   @@unique([companyId, skuId, warehouseId, batchNo])
@@ -727,23 +767,28 @@ model StockBalance {
 }
 
 model StockMovement {
-  id             String            @id @default(uuid())
-  companyId      String
-  skuId          String
-  warehouseId    String
-  batchNo        String            @default("")
-  expiryDate     DateTime?         @db.Date
-  kind           StockMovementKind
-  quantity       Decimal           @db.Decimal(18, 3)
-  referenceType  String
-  referenceId    String
-  idempotencyKey String?
-  note           String            @default("")
-  createdById    String
-  createdAt      DateTime          @default(now())
-  company        Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  sku            SKU               @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
-  warehouse      Warehouse         @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
+  id                String            @id @default(uuid())
+  companyId         String
+  skuId             String
+  warehouseId       String
+  toWarehouseId     String?
+  batchNo           String            @default("")
+  manufacturingDate DateTime?         @db.Date
+  expiryDate        DateTime?         @db.Date
+  kind              StockMovementKind
+  direction         String            @default("IN")
+  sourceBucket      String            @default("AVAILABLE")
+  targetBucket      String            @default("AVAILABLE")
+  quantity          Decimal           @db.Decimal(18, 3)
+  referenceType     String
+  referenceId       String
+  idempotencyKey    String?
+  note              String            @default("")
+  createdById       String
+  createdAt         DateTime          @default(now())
+  company           Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sku               SKU               @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+  warehouse         Warehouse         @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
 
   @@unique([companyId, id])
   @@unique([companyId, idempotencyKey])
@@ -757,7 +802,9 @@ model Invoice {
   invoiceNumber        String
   dealerId             String
   warehouseId          String?
+  salesOrderId         String?
   status               InvoiceStatus       @default(DRAFT)
+  dueDate              DateTime?           @db.Date
   taxablePaise         BigInt              @default(0)
   discountPaise        BigInt              @default(0)
   gstPaise             BigInt              @default(0)
@@ -770,14 +817,21 @@ model Invoice {
   discountApprovedAt   DateTime?
   approvedById         String?
   approvedAt           DateTime?
+  rejectedById         String?
+  rejectedAt           DateTime?
   rejectionReason      String?
+  reversedById         String?
+  reversedAt           DateTime?
+  reversalReason       String?
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
   company              Company             @relation(fields: [companyId], references: [id], onDelete: Restrict)
   dealer               Party               @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+  salesOrder           SalesOrder?         @relation(fields: [companyId, salesOrderId], references: [companyId, id], onDelete: Restrict)
   items                InvoiceItem[]
   allocations          PaymentAllocation[]
   salesReturns         SalesReturn[]
+  creditNotes          CreditNote[]
 
   @@unique([companyId, id])
   @@unique([companyId, invoiceNumber])
@@ -790,6 +844,7 @@ model InvoiceItem {
   companyId           String
   invoiceId           String
   skuId               String
+  salesOrderItemId    String?
   lineNumber          Int
   descriptionSnapshot String
   quantity            Decimal  @db.Decimal(18, 3)
@@ -826,6 +881,11 @@ model Payment {
   approvedById    String?
   approvedAt      DateTime?
   rejectionReason String?
+  bouncedAt       DateTime?
+  bouncedReason   String?
+  reversedAt      DateTime?
+  reversedById    String?
+  reversalReason  String?
   version         Int                 @default(1)
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
@@ -863,6 +923,9 @@ model SalesReturn {
   dealerId         String
   status           ReturnStatus      @default(PENDING_APPROVAL)
   reason           String
+  rejectionReason  String?
+  rejectedById     String?
+  rejectedAt       DateTime?
   totalPaise       BigInt            @default(0)
   idempotencyKey   String?
   createdById      String
@@ -875,6 +938,7 @@ model SalesReturn {
   invoice          Invoice           @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: Restrict)
   dealer           Party             @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
   items            SalesReturnItem[]
+  creditNote       CreditNote?
 
   @@unique([companyId, id])
   @@unique([companyId, creditNoteNumber])
@@ -940,4 +1004,164 @@ model ApprovalRequest {
   @@unique([companyId, id])
   @@unique([companyId, entityType, entityId, stage])
   @@index([companyId, status, requestedAt])
+}
+
+model EmployeeMonthlyTarget {
+  id          String   @id @default(uuid())
+  companyId   String
+  userId      String
+  yearMonth   String
+  targetPaise BigInt   @default(0)
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  user        User     @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Cascade)
+
+  @@unique([companyId, id])
+  @@unique([companyId, userId, yearMonth])
+  @@index([companyId, yearMonth])
+}
+
+model SalesOrder {
+  id                   String           @id @default(uuid())
+  companyId            String
+  orderNumber          String
+  dealerId             String
+  warehouseId          String
+  status               SalesOrderStatus @default(DRAFT)
+  expectedDeliveryDate DateTime?        @db.Date
+  remarks              String           @default("")
+  taxablePaise         BigInt           @default(0)
+  discountPaise        BigInt           @default(0)
+  gstPaise             BigInt           @default(0)
+  totalPaise           BigInt           @default(0)
+  idempotencyKey       String?
+  version              Int              @default(1)
+  createdById          String
+  approvedById         String?
+  approvedAt           DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  company              Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  dealer               Party            @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+  warehouse            Warehouse        @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
+  items                SalesOrderItem[]
+  invoices             Invoice[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, orderNumber])
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, dealerId, status, createdAt])
+}
+
+model SalesOrderItem {
+  id                  String     @id @default(uuid())
+  companyId           String
+  orderId             String
+  skuId               String
+  lineNumber          Int
+  descriptionSnapshot String
+  quantity            Decimal    @db.Decimal(18, 3)
+  fulfilledQuantity   Decimal    @default(0) @db.Decimal(18, 3)
+  unitPricePaise      BigInt
+  discountBasisPoints Int        @default(0)
+  discountPaise       BigInt
+  taxablePaise        BigInt
+  gstRateBasisPoints  Int        @default(0)
+  gstPaise            BigInt
+  totalPaise          BigInt
+  createdAt           DateTime   @default(now())
+  company             Company    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  order               SalesOrder @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict)
+  sku                 SKU        @relation(fields: [companyId, skuId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, orderId, lineNumber])
+  @@index([companyId, skuId, orderId])
+}
+
+model CreditNote {
+  id               String           @id @default(uuid())
+  companyId        String
+  creditNoteNumber String
+  dealerId         String
+  invoiceId        String
+  salesReturnId    String           @unique
+  status           CreditNoteStatus @default(ISSUED)
+  amountPaise      BigInt
+  reason           String
+  issuedById       String
+  issuedAt         DateTime         @default(now())
+  createdAt        DateTime         @default(now())
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  dealer           Party            @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+  invoice          Invoice          @relation(fields: [companyId, invoiceId], references: [companyId, id], onDelete: Restrict)
+  salesReturn      SalesReturn      @relation(fields: [companyId, salesReturnId], references: [companyId, id], onDelete: Restrict)
+
+  @@unique([companyId, id])
+  @@unique([companyId, salesReturnId])
+  @@unique([companyId, creditNoteNumber])
+  @@index([companyId, dealerId, issuedAt])
+}
+
+model ApprovalPolicy {
+  id             String   @id @default(uuid())
+  companyId      String
+  category       String
+  policyLabel    String
+  description    String   @default("")
+  required       Boolean  @default(true)
+  thresholdPaise BigInt   @default(0)
+  approverRole   String   @default("ADMIN")
+  multiStage     Boolean  @default(false)
+  updatedById    String?
+  version        Int      @default(1)
+  updatedAt      DateTime @updatedAt
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, category])
+  @@index([companyId, required])
+}
+
+model CommunicationTemplate {
+  id          String             @id @default(uuid())
+  companyId   String
+  name        String
+  channel     String             @default("WHATSAPP")
+  category    String
+  subject     String             @default("")
+  body        String
+  active      Boolean            @default(true)
+  updatedById String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  logs        CommunicationLog[]
+
+  @@unique([companyId, id])
+  @@unique([companyId, category, name])
+  @@index([companyId, active])
+}
+
+model CommunicationLog {
+  id             String                 @id @default(uuid())
+  companyId      String
+  dealerId       String
+  templateId     String?
+  channel        String                 @default("WHATSAPP")
+  category       String
+  recipientPhone String
+  message        String
+  referenceType  String?
+  referenceId    String?
+  status         String                 @default("PREPARED")
+  createdById    String
+  createdAt      DateTime               @default(now())
+  company        Company                @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  dealer         Party                  @relation(fields: [companyId, dealerId], references: [companyId, id], onDelete: Restrict)
+  template       CommunicationTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, id])
+  @@index([companyId, dealerId, createdAt])
 }

@@ -110,9 +110,23 @@ export function Topbar({
     );
   }, [isEmployee]);
 
+  const QUICK_CREATE_ROUTES: Record<string, string> = {
+    new_invoice: '/sales-invoices/new',
+    receive_payment: '/payments/new',
+    add_dealer: '/dealers',
+    add_product: '/products',
+    purchase_order: '/purchases',
+    add_expense: '/expenses',
+  };
+
   const handleQuickCreateSelect = (id: QuickCreateKind) => {
-    if (isEmployee && (id === 'new_invoice' || id === 'receive_payment')) {
-      router.push(`/employee/dashboard?quick=${id}`);
+    if (!id) {
+      onOpenQuickCreate(id);
+      return;
+    }
+    const target = QUICK_CREATE_ROUTES[id];
+    if (target) {
+      router.push(target);
       return;
     }
     onOpenQuickCreate(id);

@@ -16,7 +16,7 @@ test('invalid credentials rejected',()=>{
 test('credentials normalize only the email and ignore client authority fields',()=>{
   assert.deepEqual(
     credentials({email:' A@B ',password:'x',companyId:'other',role:'ADMIN'}),
-    {email:'a@b',password:'x',rememberMe:false,mfaCode:undefined},
+    {email:'a@b',password:'x',rememberMe:false},
   )
 })
 test('login identifiers support email, mobile and employee IDs',()=>{

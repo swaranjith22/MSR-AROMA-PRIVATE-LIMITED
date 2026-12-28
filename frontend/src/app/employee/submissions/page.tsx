@@ -2,295 +2,161 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Edit3, Eye, Lock, Plus, Search } from 'lucide-react';
+import { ArrowLeft, Eye, Plus, Search } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyStatePanel } from '@/components/shared/states';
-import { ASSIGNED_DEALERS } from '@/data/mock-employee-data';
-import { formatDateIN, formatINR } from '@/lib/formatters';
-import { getSyncedEmployeeEntries } from '@/services/employee.service';
-import { useErpStore } from '@/store/use-erp-store';
-import { EmployeeTransactionEntry } from '@/types/erp';
-import {
-  EmployeeCreateSubmissionDialog,
-  EmployeeEditSubmissionDialog,
-  EmployeeStatusBadge,
-  TransactionDetailsDrawer,
-} from '@/components/employee/submission-modals';
+import { formatPaiseStringINR } from '@/lib/money';
+import { ApiEmployeeMySummary, employeesApi } from '@/services/employees-api';
 
-type SubmissionTab = 'all' | 'pending' | 'approved' | 'rejected' | 'drafts';
+type SubmissionTab = 'all' | 'pending' | 'approved' | 'rejected';
 
-function isPendingStatus(status: EmployeeTransactionEntry['status']) {
-  return (
-    status === 'Pending Bill Approval' ||
-    status === 'Pending Payment Approval' ||
-    status === 'Pending Discount Approval'
-  );
+function statusBadgeVariant(status: string): 'success' | 'warning' | 'danger' | 'outline' {
+  if (status === 'APPROVED' || status === 'CLEARED') return 'success';
+  if (status === 'REJECTED' || status === 'BOUNCED' || status === 'VOIDED') return 'danger';
+  if (status.includes('PENDING') || status === 'AWAITING_CLEARANCE') return 'warning';
+  return 'outline';
 }
 
 export default function EmployeeSubmissionsPage() {
-  const currentUser = useErpStore((s) => s.currentUser);
-  const approvalRequests = useErpStore((s) => s.approvalRequests);
-  const employeeDraftsByAccount = useErpStore((s) => s.employeeDraftsByAccount);
-
-  const activeEmployee = currentUser?.role === 'SALES_EMPLOYEE' ? currentUser : null;
-  const accountId = activeEmployee?.id ?? '';
-
-  const allEntries = React.useMemo(
-    () =>
-      getSyncedEmployeeEntries(
-        accountId,
-        approvalRequests,
-        employeeDraftsByAccount[accountId] ?? []
-      ),
-    [accountId, approvalRequests, employeeDraftsByAccount]
-  );
-
-  const assignedDealers = React.useMemo(
-    () => ASSIGNED_DEALERS.filter((d) => d.employeeAccountId === accountId),
-    [accountId]
-  );
-
+  const [summary, setSummary] = React.useState<ApiEmployeeMySummary | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState('');
   const [tab, setTab] = React.useState<SubmissionTab>('all');
   const [search, setSearch] = React.useState('');
-  const [viewingEntry, setViewingEntry] = React.useState<EmployeeTransactionEntry | null>(null);
-  const [editingEntry, setEditingEntry] = React.useState<EmployeeTransactionEntry | null>(null);
-  const [createKind, setCreateKind] = React.useState<'new_invoice' | 'receive_payment' | null>(
-    null
-  );
 
   React.useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const reqId = new URLSearchParams(window.location.search).get('requestId');
-    if (reqId) {
-      const match = allEntries.find((e) => e.txnId === reqId);
-      if (match) setViewingEntry(match);
-    }
-  }, [allEntries]);
+    let active = true;
+    employeesApi.mySummary({ datePreset: 'all_time' })
+      .then((res) => { if (active) setSummary(res); })
+      .catch((cause: unknown) => {
+        if (active) setError(cause instanceof Error ? cause.message : 'Submissions could not be loaded.');
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
 
-  const counts = React.useMemo(
-    () => ({
-      all: allEntries.length,
-      pending: allEntries.filter((e) => isPendingStatus(e.status)).length,
-      approved: allEntries.filter((e) => e.status === 'Approved').length,
-      rejected: allEntries.filter((e) => e.status === 'Rejected').length,
-      drafts: allEntries.filter((e) => e.status === 'Draft').length,
-    }),
-    [allEntries]
-  );
-
-  const filteredEntries = React.useMemo(() => {
+  const submissions = React.useMemo(() => summary?.submissions ?? [], [summary?.submissions]);
+  const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
-    return allEntries.filter((e) => {
-      if (tab === 'pending' && !isPendingStatus(e.status)) return false;
-      if (tab === 'approved' && e.status !== 'Approved') return false;
-      if (tab === 'rejected' && e.status !== 'Rejected') return false;
-      if (tab === 'drafts' && e.status !== 'Draft') return false;
-      if (
-        q &&
-        !e.txnId.toLowerCase().includes(q) &&
-        !e.dealerName.toLowerCase().includes(q) &&
-        !e.type.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
+    return submissions.filter((row) => {
+      if (tab === 'pending' && !(row.status.includes('PENDING') || row.status === 'AWAITING_CLEARANCE')) return false;
+      if (tab === 'approved' && row.status !== 'APPROVED' && row.status !== 'CLEARED') return false;
+      if (tab === 'rejected' && row.status !== 'REJECTED' && row.status !== 'BOUNCED' && row.status !== 'VOIDED') return false;
+      if (q && !row.number.toLowerCase().includes(q) && !row.dealerName.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [allEntries, search, tab]);
+  }, [search, submissions, tab]);
 
-  if (!activeEmployee) return null;
+  function rowHref(row: ApiEmployeeMySummary['submissions'][number]) {
+    if (row.type === 'INVOICE') return `/sales-invoices/${row.id}`;
+    if (row.type === 'PAYMENT') return `/payments/${row.id}`;
+    return '/sales-returns';
+  }
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="font-mono text-[11px]">
-              {activeEmployee.employeeId}
-            </Badge>
-            <Badge variant="gold">{activeEmployee.name}</Badge>
-          </div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
-            My Submissions
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Prototype submissions only. Track mock pending approvals, revise rejected requests, edit drafts, and inspect timelines.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button size="sm" onClick={() => setCreateKind('new_invoice')}>
-            <Plus className="h-3.5 w-3.5" />
-            New Invoice
-          </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
           <Button variant="outline" size="sm" asChild>
             <Link href="/employee/dashboard">
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Dashboard
+              <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+              Back
             </Link>
+          </Button>
+          <div>
+            <h1 className="font-heading text-2xl font-semibold tracking-tight text-foreground">
+              My Submissions
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              Live database history of your sales invoices, payment collections, and sales returns.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" asChild>
+            <Link href="/sales-invoices/new"><Plus className="mr-1.5 h-3.5 w-3.5" />New Invoice</Link>
+          </Button>
+          <Button size="sm" variant="outline" asChild>
+            <Link href="/payments/new"><Plus className="mr-1.5 h-3.5 w-3.5" />Submit Payment</Link>
           </Button>
         </div>
       </div>
 
-      {/* Tabs + Search */}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 pb-3">
-          <div>
-            <CardTitle>Submission Queue</CardTitle>
-            <CardDescription>
-              Created → Submitted → Reviewed → Approved / Rejected & Resubmitted lifecycle
-            </CardDescription>
+        <CardHeader className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <CardTitle className="text-base">Submission Tracker</CardTitle>
+              <CardDescription>Approved transactions are immutable and posted in the ledger.</CardDescription>
+            </div>
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search number or dealer…" className="h-8 pl-8 text-xs" />
+            </div>
           </div>
 
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search Request ID or Dealer..."
-              className="h-8 pl-8 text-xs"
-            />
-          </div>
-        </CardHeader>
-
-        <CardContent className="space-y-4">
           <Tabs value={tab} onValueChange={(v) => setTab(v as SubmissionTab)}>
-            <TabsList className="flex-wrap h-auto gap-1">
-              <TabsTrigger value="all">All ({counts.all})</TabsTrigger>
-              <TabsTrigger value="pending">Pending ({counts.pending})</TabsTrigger>
-              <TabsTrigger value="approved">Approved ({counts.approved})</TabsTrigger>
-              <TabsTrigger value="rejected">Rejected ({counts.rejected})</TabsTrigger>
-              <TabsTrigger value="drafts">Drafts ({counts.drafts})</TabsTrigger>
+            <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-grid">
+              <TabsTrigger value="all">All ({submissions.length})</TabsTrigger>
+              <TabsTrigger value="pending">Pending ({submissions.filter((s) => s.status.includes('PENDING') || s.status === 'AWAITING_CLEARANCE').length})</TabsTrigger>
+              <TabsTrigger value="approved">Approved ({submissions.filter((s) => s.status === 'APPROVED' || s.status === 'CLEARED').length})</TabsTrigger>
+              <TabsTrigger value="rejected">Rejected ({submissions.filter((s) => s.status === 'REJECTED' || s.status === 'BOUNCED' || s.status === 'VOIDED').length})</TabsTrigger>
             </TabsList>
           </Tabs>
+        </CardHeader>
 
-          {filteredEntries.length === 0 ? (
+        <CardContent>
+          {loading ? (
+            <p className="py-8 text-center text-xs text-muted-foreground">Loading submissions…</p>
+          ) : filtered.length === 0 ? (
             <EmptyStatePanel
-              title="No submissions in this tab"
-              description="Adjust search terms or switch status tabs."
-              actionLabel="Show All Submissions"
-              onAction={() => {
-                setTab('all');
-                setSearch('');
-              }}
+              title="No matching submissions"
+              description="Create a new sales invoice or submit a dealer payment collection to track its approval status here."
             />
           ) : (
-            <div className="overflow-x-auto rounded-md border">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b bg-secondary/60 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    <th className="px-4 py-2.5">Request ID</th>
-                    <th className="px-4 py-2.5">Submission Date</th>
-                    <th className="px-4 py-2.5">Dealer</th>
-                    <th className="px-4 py-2.5 text-right">Amount</th>
-                    <th className="px-4 py-2.5">Approval Stage</th>
-                    <th className="px-4 py-2.5">Current Status</th>
-                    <th className="px-4 py-2.5">Rejection Reason</th>
-                    <th className="px-4 py-2.5 text-right">Actions</th>
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead className="bg-muted/40 text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2.5">Document #</th>
+                    <th className="px-3 py-2.5">Date</th>
+                    <th className="px-3 py-2.5">Type</th>
+                    <th className="px-3 py-2.5">Dealer</th>
+                    <th className="px-3 py-2.5 text-right">Amount</th>
+                    <th className="px-3 py-2.5">Status</th>
+                    <th className="px-3 py-2.5">Rejection Reason</th>
+                    <th className="px-3 py-2.5 text-right">View</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  {filteredEntries.map((item) => {
-                    const isEditable = item.status === 'Draft' || item.status === 'Rejected';
-                    const isApproved = item.status === 'Approved';
-
-                    return (
-                      <tr key={item.id} className="hover:bg-secondary/40 transition-colors">
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <span className="font-mono font-semibold text-foreground">
-                            {item.txnId}
-                          </span>
-                          <p className="text-[10px] text-muted-foreground">{item.type}</p>
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap tabular-nums text-muted-foreground">
-                          {formatDateIN(item.date)}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap font-medium text-foreground">
-                          {item.dealerName}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-right font-semibold tabular-nums">
-                          {formatINR(item.amount)}
-                        </td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {item.approvalStage}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap">
-                          <EmployeeStatusBadge status={item.status} />
-                        </td>
-                        <td className="px-4 py-3 max-w-[240px]">
-                          {item.rejectionReason ? (
-                            <span className="text-[11px] font-medium text-red-600 dark:text-red-400">
-                              {item.rejectionReason}
-                            </span>
-                          ) : (
-                            <span className="text-[11px] text-muted-foreground">—</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 whitespace-nowrap text-right">
-                          <div className="inline-flex items-center gap-1">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="h-7 text-[11px]"
-                              onClick={() => setViewingEntry(item)}
-                            >
-                              <Eye className="h-3 w-3" />
-                              Details
-                            </Button>
-
-                            {isEditable ? (
-                              <Button
-                                size="sm"
-                                className="h-7 text-[11px]"
-                                onClick={() => setEditingEntry(item)}
-                              >
-                                <Edit3 className="h-3 w-3" />
-                                {item.status === 'Rejected' ? 'Revise' : 'Edit'}
-                              </Button>
-                            ) : isApproved ? (
-                              <span
-                                title="Approved records are read-only"
-                                className="inline-flex items-center gap-1 rounded border bg-secondary/50 px-2 py-1 text-[10px] text-muted-foreground"
-                              >
-                                <Lock className="h-3 w-3" />
-                                Read-only
-                              </span>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                <tbody>
+                  {filtered.map((row) => (
+                    <tr key={`${row.type}-${row.id}`} className="border-t">
+                      <td className="px-3 py-2.5 font-mono font-semibold">{row.number}</td>
+                      <td className="px-3 py-2.5">{new Date(row.date).toLocaleDateString('en-IN')}</td>
+                      <td className="px-3 py-2.5"><Badge variant="outline">{row.type}</Badge></td>
+                      <td className="px-3 py-2.5">{row.dealerName}</td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{formatPaiseStringINR(row.amountPaise)}</td>
+                      <td className="px-3 py-2.5"><Badge variant={statusBadgeVariant(row.status)}>{row.status.replaceAll('_', ' ')}</Badge></td>
+                      <td className="px-3 py-2.5 text-muted-foreground">{row.rejectionReason || '—'}</td>
+                      <td className="px-3 py-2.5 text-right">
+                        <Button size="sm" variant="outline" asChild>
+                          <Link href={rowHref(row)}><Eye className="mr-1 h-3.5 w-3.5" />Open</Link>
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           )}
         </CardContent>
       </Card>
-
-      <TransactionDetailsDrawer
-        entry={viewingEntry}
-        onClose={() => setViewingEntry(null)}
-        onEdit={(entry) => setEditingEntry(entry)}
-      />
-
-      <EmployeeEditSubmissionDialog
-        entry={editingEntry}
-        accountId={activeEmployee.id}
-        dealers={assignedDealers}
-        onClose={() => setEditingEntry(null)}
-      />
-
-      <EmployeeCreateSubmissionDialog
-        kind={createKind}
-        accountId={activeEmployee.id}
-        dealers={assignedDealers}
-        onOpenChange={(open) => !open && setCreateKind(null)}
-      />
     </div>
   );
 }

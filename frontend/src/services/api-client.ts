@@ -30,14 +30,10 @@ export interface ApiUser {
 }
 
 export interface ApiLoginResponse {
-  accessToken?: string;
-  tokenType?: 'Bearer';
-  expiresIn?: number;
-  user?: ApiUser;
-  mfaRequired?: boolean;
-  setupRequired?: boolean;
-  challengeToken?: string;
-  recoveryCodes?: string[];
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+  user: ApiUser;
 }
 
 export interface ApiUserPage {
@@ -75,7 +71,6 @@ export interface ApiSession {
   expiresAt: string;
   userAgent: string | null;
   ipAddress: string | null;
-  mfaVerified: boolean;
   current: boolean;
 }
 
@@ -177,40 +172,6 @@ class ApiClient {
 
   me() {
     return this.request<ApiUser>('/auth/me');
-  }
-
-  setupMfa(challengeToken?: string) {
-    return this.request<{ secret: string; provisioningUri: string }>('/auth/mfa/setup', {
-      method: 'POST',
-      body: JSON.stringify({ ...(challengeToken ? { challengeToken } : {}) }),
-    });
-  }
-
-  async enableMfa(challengeToken: string, code: string) {
-    const result = await this.request<ApiLoginResponse & { recoveryCodes?: string[] }>('/auth/mfa/enable', {
-      method: 'POST',
-      body: JSON.stringify({ challengeToken, code }),
-    }, false);
-    if (result.accessToken) accessToken = result.accessToken;
-    return result;
-  }
-
-  async verifyMfa(challengeToken: string, code: string) {
-    const result = await this.request<ApiLoginResponse>('/auth/mfa/verify', {
-      method: 'POST',
-      body: JSON.stringify({ challengeToken, code }),
-    }, false);
-    if (result.accessToken) accessToken = result.accessToken;
-    return result;
-  }
-
-  async recoverMfa(challengeToken: string, recoveryCode: string) {
-    const result = await this.request<ApiLoginResponse>('/auth/mfa/recovery', {
-      method: 'POST',
-      body: JSON.stringify({ challengeToken, recoveryCode }),
-    }, false);
-    if (result.accessToken) accessToken = result.accessToken;
-    return result;
   }
 
   async logout() {

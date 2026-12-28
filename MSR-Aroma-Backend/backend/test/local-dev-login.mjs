@@ -43,7 +43,7 @@ try {
     { companyId: 'demo', email: 'sales1@msr.test', name: 'Synthetic Sales', role: 'SALES_EMPLOYEE', passwordHash },
   ] })
   docker(['exec', name, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'msr', '-d', 'msr_dev', '-c', `CREATE ROLE local_test_app LOGIN PASSWORD '${appPassword}' NOSUPERUSER; GRANT USAGE ON SCHEMA public TO local_test_app; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO local_test_app;`])
-  const appEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: `postgresql://local_test_app:${appPassword}@127.0.0.1:${port}/msr_dev`, ALLOW_LOCAL_DEV_MFA_OPTIONAL: 'true', ALLOW_LOCAL_DEV_SHORT_PASSWORDS: 'true', INTEGRATION_TEST_MODE: 'true', FRONTEND_ORIGIN: 'http://localhost:3000', PORT: '4103' }
+  const appEnv = { ...process.env, NODE_ENV: 'development', DATABASE_URL: `postgresql://local_test_app:${appPassword}@127.0.0.1:${port}/msr_dev`, ALLOW_LOCAL_DEV_SHORT_PASSWORDS: 'true', INTEGRATION_TEST_MODE: 'true', FRONTEND_ORIGIN: 'http://localhost:3000', PORT: '4103' }
   // Prisma may load missing values from the workspace .env at startup. An
   // explicit empty value prevents the local bootstrap from replacing the
   // isolated database URL with the existing development database.
@@ -63,8 +63,10 @@ try {
     return fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'http://localhost:3000' }, body: JSON.stringify({ email, password, rememberMe: true }) })
   }
   const other = await login('not-synthetic@example.test', loginPassword)
-  assert.equal(other.status, 200, 'Non-synthetic privileged login should return an MFA challenge')
-  assert.equal((await other.json()).mfaRequired, true)
+  assert.equal(other.status, 200, 'Privileged login should return an authenticated session directly without MFA')
+  const otherBody = await other.json()
+  assert.ok(otherBody.accessToken)
+  assert.equal(otherBody.mfaRequired, undefined)
   assert.equal(await owner.loginAttempt.count({ where: { email: 'not-synthetic@example.test', succeeded: true } }), 1, 'API must use the isolated database')
   assert.equal((await login('super_admin@msr.test', 'wrong-password')).status, 401)
   const response = await login('super_admin@msr.test', loginPassword)
@@ -107,7 +109,9 @@ try {
     assert.equal((await fetch(`${base}/auth/development-accounts`)).status, 404)
     const privileged = await login('super_admin@msr.test', loginPassword)
     assert.equal(privileged.status, 200)
-    assert.equal((await privileged.json()).mfaRequired, true, `${mode} must require MFA even when opt-in flag is present`)
+    const privilegedBody = await privileged.json()
+    assert.ok(privilegedBody.accessToken, `${mode} must authenticate super_admin directly with password`)
+    assert.equal(privilegedBody.mfaRequired, undefined)
     const salesResponse = await login('sales1@msr.test', initialPassword)
     const sales = await salesResponse.json()
     assert.ok(sales.accessToken)

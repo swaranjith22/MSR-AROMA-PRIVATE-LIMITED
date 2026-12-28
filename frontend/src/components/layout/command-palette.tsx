@@ -7,14 +7,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Input } from '@/components/ui/input';
 import { ALL_SIDEBAR_ITEMS, VISIBLE_QUICK_CREATE_ACTIONS } from '@/constants/navigation';
 import { canAccessRoute, EMPLOYEE_SIDEBAR_ITEMS } from '@/constants/roles';
-import {
-  BASE_PRODUCT_SALES,
-  BASE_RECENT_TRANSACTIONS,
-} from '@/data/mock-dashboard-data';
-import { getAuthorizedDealersForUser } from '@/services/dealer.service';
+import { ApiParty, partiesApi } from '@/services/parties-api';
 import { useErpStore } from '@/store/use-erp-store';
-import { formatINR } from '@/lib/formatters';
 import { QuickCreateKind } from '@/components/forms/quick-create-dialog';
+
+const QUICK_CREATE_ROUTES: Record<string, string> = {
+  new_invoice: '/sales-invoices/new',
+  receive_payment: '/payments/new',
+  add_dealer: '/dealers',
+  add_product: '/products',
+};
 
 export function CommandPalette({
   onSelectQuickCreate,
@@ -25,8 +27,8 @@ export function CommandPalette({
   const open = useErpStore((s) => s.commandOpen);
   const setOpen = useErpStore((s) => s.setCommandOpen);
   const currentUser = useErpStore((s) => s.currentUser);
-  const dealersList = useErpStore((s) => s.dealers);
   const [query, setQuery] = React.useState('');
+  const [dealers, setDealers] = React.useState<ApiParty[]>([]);
 
   const isEmployee = currentUser?.role === 'SALES_EMPLOYEE';
 
@@ -42,10 +44,30 @@ export function CommandPalette({
   }, [open, setOpen]);
 
   React.useEffect(() => {
-    if (!open) setQuery('');
+    if (!open) {
+      setQuery('');
+      setDealers([]);
+    }
   }, [open]);
 
   const q = query.trim().toLowerCase();
+
+  React.useEffect(() => {
+    if (!open || q.length < 2) {
+      setDealers([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      partiesApi.search({ search: q, limit: 5 })
+        .then((res) => { if (active) setDealers(res.data); })
+        .catch(() => { if (active) setDealers([]); });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [open, q]);
 
   const modules = React.useMemo(() => {
     if (isEmployee) {
@@ -85,46 +107,6 @@ export function CommandPalette({
     return !q || a.label.toLowerCase().includes(q) || a.description.toLowerCase().includes(q);
   }).slice(0, 4);
 
-  const dealers = React.useMemo(() => {
-    if (!q) return [];
-    const authorized = getAuthorizedDealersForUser(dealersList, currentUser);
-    return authorized
-      .filter(
-        (d) =>
-          d.businessName.toLowerCase().includes(q) ||
-          d.dealerCode.toLowerCase().includes(q) ||
-          d.city.toLowerCase().includes(q)
-      )
-      .slice(0, 5);
-  }, [currentUser, dealersList, q]);
-
-  const transactions = React.useMemo(() => {
-    if (!q) return [];
-    if (isEmployee) return [];
-
-    return BASE_RECENT_TRANSACTIONS.filter(
-        (t) =>
-          t.txnId.toLowerCase().includes(q) ||
-          t.dealer.toLowerCase().includes(q) ||
-          t.product.toLowerCase().includes(q)
-      )
-        .slice(0, 3)
-        .map((t) => ({
-          id: t.id,
-          txnId: t.txnId,
-          dealer: t.dealer,
-          type: t.type,
-          amount: t.amount,
-          href: '/sales-invoices',
-        })).slice(0, 5);
-  }, [isEmployee, q]);
-
-  const products = q
-    ? BASE_PRODUCT_SALES.filter(
-        (p) => p.product.toLowerCase().includes(q) || p.skuCode.toLowerCase().includes(q)
-      ).slice(0, 4)
-    : [];
-
   const navigate = (href: string) => {
     setOpen(false);
     router.push(href);
@@ -145,8 +127,8 @@ export function CommandPalette({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               isEmployee
-                ? 'Search your assigned dealers, spice SKUs, or actions...'
-                : 'Search modules, dealers, invoices (INV-2658), spices (Chilli Powder), or actions...'
+                ? 'Search your assigned dealers or navigation modules...'
+                : 'Search modules, dealers, or quick actions...'
             }
             className="border-0 shadow-none focus-visible:ring-0 px-0 h-8 text-sm"
           />
@@ -167,11 +149,9 @@ export function CommandPalette({
                       type="button"
                       onClick={() => {
                         setOpen(false);
-                        if (isEmployee) {
-                          router.push(`/employee/dashboard?quick=${act.id}`);
-                        } else {
-                          onSelectQuickCreate(act.id);
-                        }
+                        const route = QUICK_CREATE_ROUTES[act.id];
+                        if (route) router.push(route);
+                        else onSelectQuickCreate(act.id);
                       }}
                       className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-secondary"
                     >
@@ -217,29 +197,6 @@ export function CommandPalette({
             </div>
           )}
 
-          {transactions.length > 0 && (
-            <div>
-              <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                {isEmployee ? 'My Recent Entries' : 'Recent Transactions'}
-              </p>
-              <div className="space-y-0.5">
-                {transactions.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => navigate(t.href)}
-                    className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left hover:bg-secondary"
-                  >
-                    <span>
-                      <strong className="font-mono">{t.txnId}</strong> · {t.dealer} ({t.type})
-                    </span>
-                    <span className="font-semibold tabular-nums">{formatINR(t.amount)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
           {dealers.length > 0 && (
             <div>
               <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -255,32 +212,9 @@ export function CommandPalette({
                   >
                     <span>
                       <strong className="font-mono text-primary">{d.dealerCode}</strong> · {d.businessName}{' '}
-                      <span className="text-[10px] text-muted-foreground">({d.city})</span>
+                      <span className="text-[10px] text-muted-foreground">({d.city ?? d.state ?? '—'})</span>
                     </span>
                     <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {products.length > 0 && (
-            <div>
-              <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Spice Products
-              </p>
-              <div className="space-y-0.5">
-                {products.map((p) => (
-                  <button
-                    key={p.skuCode}
-                    type="button"
-                    onClick={() => navigate('/products')}
-                    className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left hover:bg-secondary"
-                  >
-                    <span>
-                      <strong className="font-mono">{p.skuCode}</strong> · {p.product}
-                    </span>
-                    <span className="tabular-nums text-muted-foreground">{formatINR(p.revenue)}</span>
                   </button>
                 ))}
               </div>

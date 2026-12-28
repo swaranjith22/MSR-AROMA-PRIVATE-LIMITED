@@ -1,4 +1,4 @@
-import { IsBoolean, IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator'
+import { IsBoolean, IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator'
 
 export class LoginDto {
   @IsString()
@@ -14,32 +14,6 @@ export class LoginDto {
   @IsOptional()
   @IsBoolean()
   rememberMe?: boolean
-}
-
-export class ChallengeDto {
-  @IsString()
-  @MinLength(20)
-  @MaxLength(2048)
-  challengeToken!: string
-}
-
-export class MfaCodeDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(20)
-  @MaxLength(2048)
-  challengeToken?: string
-
-  @IsString()
-  @Matches(/^\d{6}$/, { message: 'Authenticator code must be exactly six digits.' })
-  code!: string
-}
-
-export class RecoveryDto extends ChallengeDto {
-  @IsString()
-  @MinLength(8)
-  @MaxLength(32)
-  recoveryCode!: string
 }
 
 export class ForgotPasswordDto {
@@ -70,18 +44,4 @@ export class ChangePasswordDto {
   @MinLength(6)
   @MaxLength(128)
   newPassword!: string
-}
-
-export class MfaSetupDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(20)
-  @MaxLength(2048)
-  challengeToken?: string
-}
-
-export class MfaDisableDto {
-  @IsString()
-  @Matches(/^\d{6}$/, { message: 'Authenticator code must be exactly six digits.' })
-  code!: string
 }

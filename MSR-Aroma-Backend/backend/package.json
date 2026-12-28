@@ -9,6 +9,7 @@
     "test:integration": "tsc && node --env-file=.env test/integration.mjs",
     "test:products": "tsc && node --env-file=.env test/products-integration.mjs",
     "test:commerce": "tsc && node --env-file=.env test/commerce-integration.mjs",
+    "test:completion": "tsc && node --env-file=.env test/erp-completion-integration.mjs",
     "test:local-login": "tsc && node --env-file=.env test/local-dev-login.mjs",
     "dev:accounts": "node --env-file=.env scripts/dev-accounts.mjs",
     "provision:product-permissions": "node --env-file=.env dist/provision-product-permissions.js",
@@ -30,7 +31,6 @@
     "class-validator": "^0.15.1",
     "cookie-parser": "^1.4.7",
     "helmet": "^9.0.0",
-    "otplib": "^13.6.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1"
   },

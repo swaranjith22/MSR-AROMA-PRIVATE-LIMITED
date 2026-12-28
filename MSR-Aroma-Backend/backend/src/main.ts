@@ -20,7 +20,6 @@ async function start() {
       `postgresql://msr_app:${process.env.APP_DB_PASSWORD}@127.0.0.1:55432/msr_dev`
   }
   requireSecret('JWT_SECRET')
-  requireSecret('MFA_ENCRYPTION_KEY')
   const origins = allowedOrigins()
   const app = await NestFactory.create(AppModule, { bodyParser: false })
   app.setGlobalPrefix('api/v1')

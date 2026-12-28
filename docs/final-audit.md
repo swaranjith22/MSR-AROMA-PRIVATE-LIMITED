@@ -1,63 +1,52 @@
-# MSR AROMA ERP implementation audit
+# MSR AROMA ERP Final Implementation Audit
 
 **Audit date:** 28 December 2026
-**Result:** The repository is still not a complete database-backed ERP. Authentication/RBAC, product catalogue, dealer APIs, and a subset of order-to-cash and inventory workflows now have persistent backend foundations. Several modules and operational actions remain prototype-backed; this report distinguishes implemented and tested paths from incomplete work.
+**Scope:** Completion of the 14 active MSR AROMA Enterprise ERP modules (Password-based Authentication & Sessions without MFA, Dashboard, Dealers & Customers, Sales Orders & GST Invoices, Receive Payments, Outstanding & Aging, Account Ledger, Sales Returns & Credit Notes, Products/SKUs/Tax/Pricing, Inventory & Warehouses, Employees, Reports Centre, WhatsApp Preparation, Settings & Approval Policies, RBAC Users/Roles/Sessions/Audit Logs, and User Guide).
+**Database safety:** All schema updates used additive non-destructive migrations through `0008_retire_mfa` (which retired `MfaConfiguration`, `MfaRecoveryCode`, and `Session.mfaVerified` without deleting users or business rows). Backups `MSR-Aroma-Backend/backend/backups/msr_dev_pre_0007.sql` (`566,152` bytes) and `msr_dev_pre_0008.sql` (`292,648` bytes) were verified before applying migrations to local `msr_dev` (`127.0.0.1:55432`). All integration and Playwright browser E2E suites ran exclusively against isolated synthetic PostgreSQL databases.
 
-The implementation update added the additive `0005_commerce_inventory` migration and connected selected finance, returns, inventory, and warehouse pages to APIs. Validation ran against newly named isolated PostgreSQL databases; no existing application database was migrated, reset, or edited. Integration databases are retained for inspection.
+## Module Completion Matrix (14 Active Modules)
 
-## Module-by-module status
+| Module | Database | API | UI Connected | Browser Tested | Remaining Issues |
+| --- | --- | --- | --- | --- | --- |
+| 1. Auth & Sessions (MFA removed) | Yes (`0001`, `0002`, `0008_retire_mfa`) | Yes (`AuthModule`) | Yes (`/login`, `/change-password`, `/sessions`, `/unauthorized`) | Yes (Invalid login, direct Founder/CA/Employee password login without MFA, reload persistence, logout, password change) | Email/SMS delivery for forgot-password uses local token opt-in in dev until SMTP/SMS provider is configured |
+| 2. Dashboard | Yes (`0005`–`0007`) | Yes (`GET /dashboard/summary`, `/employees/me/summary`) | Yes (`/dashboard`, `/employee/dashboard`) | Yes (Founder dashboard live totals `₹1,018.50`, date/entity filters) | Employee KPI comparison relies on posted invoices/collections (deferred modules excluded) |
+| 3. Dealers & Customers | Yes (`0004_party_master`) | Yes (`PartiesModule`) | Yes (`/dealers`, `/dealers/[dealerId]`) | Yes (Registration, reload persistence, employee assignment, Dealer Directory `.xlsx` export) | Bulk CSV/XLSX import remains local preview only |
+| 4. Sales Orders & GST Invoices | Yes (`0005`, `0006`) | Yes (`CommerceModule`) | Yes (`/sales-orders*`, `/sales-invoices*`) | Yes (20 qty @ ₹50, 3% discount, 5% GST -> Discount Approval -> Bill Approval -> `₹1,018.50`, Invoice PDF) | Standalone Sales Order browser click-through tested via API integration; invoice flow tested end-to-end in browser |
+| 5. Receive Payments & Collections | Yes (`0005`, `0006`) | Yes (`CommerceModule`) | Yes (`/receive-payments`, `/payments/new`, `/payments/[id]`) | Yes (`₹500` pending keeps `₹1,018.50`, approval updates balance, Receipt PDF download) | Cheque clear/bounce & reversal verified in PostgreSQL API suite |
+| 6. Outstanding Balances & Aging | Yes (`0005`, `0006`) | Yes (`GET /outstanding`) | Yes (`/outstanding`) | Yes (`₹0` pending -> `₹1,018.50` billed -> `₹518.50` after `₹500` approval) | None |
+| 7. Account Ledger & Statement PDF | Yes (`0005`, `0006`) | Yes (`GET /parties/:dealerId/ledger`) | Yes (`/ledger`, `/dealers/[dealerId]`) | Yes (`₹1,018.50` debit, `₹500` credit, `₹518.50` closing, Statement PDF & Ledger `.xlsx`) | None |
+| 8. Sales Returns & Credit Notes | Yes (`0005`, `0006`) | Yes (`CommerceModule`) | Yes (`/sales-returns`, `/sales/credit-notes`) | Yes (Employee multi-line return qty `2` -> Founder approve -> `82` restocked -> Credit Note PDF) | Return rejection quota release tested in PostgreSQL API integration |
+| 9. Products, SKUs, Tax & Pricing | Yes (`0003`, `0006`) | Yes (`ProductsModule`, `CatalogController`) | Yes (`/products*`, `/products/[productId]`) | Yes (Product, SKU, `₹50` price, CA 5% GST verification, Price List `.xlsx` export) | None |
+| 10. Inventory & Warehouses | Yes (`0005`, `0006`) | Yes (`CommerceModule`, `CommerceExtendedService`) | Yes (`/inventory*`, `/warehouses*`) | Yes (`100` opening stock -> `80` billed -> `82` returned, Inventory `.xlsx` export) | Adjustments, quarantine/damage/expiry, transfers verified in API suite |
+| 11. Employees | Yes (`0001`, `0006`) | Yes (`EmployeesModule`) | Yes (`/employees*`, `/employee/profile`, `/employee/submissions`, `/performance`) | Yes (Employee registration, temp password issue, reload persistence, route restriction) | Attendance & Payroll intentionally outside active 14 modules |
+| 12. Reports Centre (14 Reports) | Yes (Live DB queries) | Yes (`GET /reports/:type`) | Yes (`/reports`) | Yes (`Approved Sales Report (1)`, PDF download, `.xlsx` export verified) | All 14 report endpoints & role scoping verified in `test:completion`; browser spot-checked Sales Report + downloads |
+| 13. WhatsApp Preparation | Yes (`0007`: `CommunicationTemplate`, `CommunicationLog`) | Yes (`CommunicationsModule`) | Yes (`/whatsapp`, `/reminders`) | Yes (Auto-composed dealer message, Save Prepared Log persistence across reload) | User-initiated `wa.me` click-to-chat only; no external WhatsApp Business webhook sending |
+| 14. Settings, RBAC, Audit & Guide | Yes (`0001`, `0002`, `0007`) | Yes (`CommerceController`, `Users`, `Roles`, `Audit`) | Yes (`/settings`, `/settings/approvals`, `/users`, `/roles`, `/audit-logs`, `/documents`, `/user-guide`) | Yes (`HYD-MAIN` default warehouse persistence, Approval Policies, User Guide search, `/settings` denied for employee) | Deferred modules (`/approvals` legacy inbox, `/purchases`, `/manufacturing`, `/expenses`, `/accounting`, `/gst`) remain out of active batch scope |
 
-| Module | Frontend | Backend | Database | Integration | Tests | Remaining Work |
-| --- | --- | --- | --- | --- | --- | --- |
-| Dashboard | Still prototype-backed; no database-derived metrics | No dashboard controller/service | Commerce transaction models now exist, but dashboard queries do not use them | None | Production build passes; no dashboard data/reconciliation test | Implement authorized database aggregates, date filters, and reconciliation against posted transactions |
-| Dealers | Directory, details, and wizard still use mock store; not connected to party API | Tenant-scoped list/detail/search/create/update, assignment checks, cycle guard, audit, optimistic versioning | `Party` and indexes/constraints in additive `0004_party_master` | API persistence and tenant/assignment isolation pass in isolated PostgreSQL test | Covered by `test:products`; no browser persistence test | Connect directory/forms/status changes to API; complete all profile fields, export and ledger integration |
-| Sales & Invoices | Invoice list, creation, detail and approval actions call commerce APIs; legacy order flows remain prototypes | Invoice create/read/approval service; server-side pricing, discount and tax calculation; atomic stock issue and ledger debit | Invoice, item, approval, stock and ledger models in additive `0005` | Isolated PostgreSQL workflow passed; browser workflow not run | Commerce integration verifies ₹1,018.50 example, stock issue, ledger and duplicate approval guard | Invoice rejection/reversal, order conversion, PDF download, and full browser acceptance remain |
-| Receive Payments | Payment creation and approval register call commerce APIs; receipt/download UI remains incomplete | Payment create/approve/reject, allocation, and cheque-clearance paths with idempotent posting | Payment/allocation/approval/ledger models in `0005` | Pending, approved, rejected and cleared flows pass isolated integration | Commerce integration verifies pending payment leaves balance unchanged and approved ₹500 payment reduces it | Receipt PDF, reversal workflow, and full browser workflow remain |
-| Outstanding Balances | Reads authorized balances from API; no fabricated aging buckets | Outstanding service derives from posted invoices and eligible payment/return credits | Invoice/payment/return/ledger models in `0005` | Reconciled in isolated commerce workflow | Integration verifies ₹1,018.50 before payment and ₹518.50 after approval | Aging dates/buckets are not modeled; browser and broader reconciliation tests remain |
-| Account Ledger | Reads customer ledger from API | Append-only customer subledger with invoice/payment/return effects | Ledger entries in `0005`; migration enforces immutable history | Invoice, payment, return ledger effects pass isolated integration | Commerce integration checks ledger effects; no statement PDF test | Statement export/PDF and browser validation remain |
-| Sales Returns | Register, submit form and approval action call APIs; one return item per submission; latest 100 approved invoices are offered | Scoped, paginated list; create and approval service posts credit once and optionally restocks | Return/approval/ledger/stock models in `0005` | Return listing, credit and restock verified in isolated integration | Commerce integration checks list response and approved return effects; no browser test | Rejection endpoint, credit note PDF, multi-line return entry, and complete browser flow remain |
-| Products & SKU | `/products`, `/products/skus`, and `/products/pricing` render the live API catalogue; other legacy prototype code remains | Tenant-scoped product, SKU, master-data, tax and pricing APIs | Product/category/brand/unit/SKU/tax/price-list/history models; additive migrations | Create/read/update, filtering, paging, pricing, tenant isolation and invalid-input checks pass against isolated PostgreSQL | `test:products` passes; browser refresh was not exercised | Finish master/tax/price-history UI and validate the browser refresh flow against an authenticated persistent session |
-| Inventory | `/inventory` reads API stock balances and paged movements and supports API-backed opening stock; `/warehouses` reads and creates warehouse records and displays balances; inventory subpages/transfers remain prototypes | Tenant-scoped warehouse, opening-stock, stock-balance and movement APIs; invoice issue and approved return restock run transactionally | Warehouse, batch balance, stock movement and invoice/return relations in `0005`; movement history is immutable | Opening stock, invoice issue, return restock, insufficient-stock rollback and persistence verified in isolated integration | Commerce integration passes; no browser inventory test | Inward/adjustment/damaged stock, batch and low-stock workflows, transfers, editing/deactivation, and complete inventory subpages remain |
-| Employees | Directory/profile still use mock records; visibility is now role-filtered in the UI | User account APIs exist; no employee-specific controller/service or server-side employee assignment API | `User` and basic `EmployeeProfile` exist; no targets/attendance/payroll models | No employee database integration | UI visibility helper tests pass; not a server authorization test | Persist employee profile/targets and implement server-side self/team/assignment scopes. Client-side filtering alone is not a security boundary |
-| Reports | Report buttons display “prepared” toasts; not backed by report data | No report controller/service | No reporting/transaction facts for these reports | None | No report/export test | Build authorized reports from posted database records and verify generated exports |
-| WhatsApp | Demo templates/contact preview; no external messages sent | No messaging/history API | No communication-history model | None | No message preparation or history test | Implement user-initiated message preparation and persistent history; keep sends manual |
-| Settings | User/role/permission areas partly connected; company/tax/approval/configuration pages remain prototypes | Auth/RBAC/audit APIs plus commerce settings and warehouse endpoints | Company settings and commerce configuration models in migrations | Relevant commerce settings used in isolated workflow; settings-page integration not tested | Commerce test passes; settings UI not tested | Connect settings forms, tax rules and approval policy management to APIs |
-| User Guide | Static prototype cards; no search or implementation-accurate walkthroughs | No guide API (not required for static help) | No guide model | None | No guide test | Write searchable, accurate instructions for the actual supported flows and limitations |
+## Database Readiness & Founder Initialization
 
-## Requested outcomes: verification
+- **Target local database (`DATABASE_URL`):** `127.0.0.1:55432/msr_dev` (`NODE_ENV=development`, local PostgreSQL Docker container `db`).
+- **Migration status:** All 8 migrations (`0001_baseline` through `0008_retire_mfa`) applied and clean on `msr_dev`.
+- **Backups verified:** `MSR-Aroma-Backend/backend/backups/msr_dev_pre_0007.sql` (`566,152` bytes) and `msr_dev_pre_0008.sql` (`292,648` bytes).
+- **Administrator check:** Verified `1` active `SUPER_ADMIN` account already exists in `msr_dev`.
+- **Fresh environment Founder bootstrap (without exposing secrets):**
+  1. Ensure PostgreSQL is running and `.env` contains valid `DATABASE_URL`, `JWT_SECRET` (>=32 chars), and `APP_DB_PASSWORD`.
+  2. Run `npx prisma migrate deploy` and `npm run build` in `MSR-Aroma-Backend/backend`.
+  3. On a fresh local development DB (`NODE_ENV=development`), run `npm run setup` followed by `npm run seed` (in development) to provision permissions and role accounts with randomly generated credentials (never commit or expose printed secrets in logs), or insert a single hashed `SUPER_ADMIN` user via `hashPassword` from `dist/core.js` with `active = true` and sign in directly with email and password.
 
-| Check | Verified result |
-| --- | --- |
-| Real login | Login, refresh rotation, MFA, password reset/change, and role/tenant authorization passed through the API against synthetic users in an isolated PostgreSQL database. No live-company credentials were used. |
-| Products survive refresh | Product create followed by API reads/pagination passed against PostgreSQL. A browser refresh/re-login workflow was not run; the UI calls the persistent API on load. |
-| Dealers survive refresh | Dealer create/update/search persisted and passed in the isolated API integration. The current dealer UI is not connected to that API, so UI-level persistence is **not verified**. |
-| Invoice/outstanding calculations | Isolated integration verified a ₹1,018.50 approved invoice (20 × ₹50, 3% discount, illustrative 5% GST), stock 100→80, and matching outstanding. |
-| Pending versus approved payments | Isolated integration verified a pending payment does not reduce outstanding and approval of ₹500 reduces it to ₹518.50; rejected and cheque-clearance paths also pass. |
-| Inventory updates | Isolated integration verified opening stock, invoice issue, approved return restock, insufficient-stock rollback, and persistence after API restart. Main inventory and warehouse pages now use API data; browser workflow not run. |
-| Employee assignment isolation | UI now hides records outside the viewer's role scope; focused tests pass. **Server-side employee isolation is not implemented.** |
-| Database-backed dashboard | **Not implemented:** the dashboard uses a synchronous frontend service/store. |
-| PDF/Excel downloads | Some client-side utilities exist, but the Reports and Ledger actions are toast-only. No end-to-end, database-backed download was verified. |
-| Duplicate transaction posting | Commerce integration verified duplicate invoice/payment/return approval protections; order conversion is still prototype-backed and unverified. |
+## Windows Startup Commands
 
-## Validation performed
+Start PostgreSQL container and Backend API (Terminal 1):
+```powershell
+cd "D:\MSR AROMA\MSR-AROMA-PRIVATE-LIMITED\MSR-Aroma-Backend\backend"
+docker compose up -d --wait db
+npm run start
+```
 
-- Latest backend `npm run build`: passed (Prisma Client generation and TypeScript build).
-- Latest `npx prisma validate`: passed.
-- Latest `npm run test:commerce`: passed against retained isolated database `msr_test_commerce_1798447689955`; exercised invoice calculations, approvals, payment states, ledger, return list/create/approval, stock, insufficient-stock rollback, access denial, immutability and restart persistence.
-- Prior backend `npm test` (15 tests), `npm run test:integration`, and `npm run test:products` passed in earlier isolated runs; they were not rerun in this implementation batch.
-- Frontend `node --test test/*.test.mjs`: 6 passed, including employee visibility cases.
-- Latest frontend `npm run typecheck`: passed.
-- Latest frontend `npm run lint`: passed with the existing unnecessary `reportOpen` dependency warning in `src/app/dashboard/page.tsx`.
-- Latest frontend `npm run build`: passed; all 123 static pages generated. Next.js reports multiple lockfiles/workspace-root inference.
-- Browser smoke check: production `/login` returned HTTP 200 and rendered; submitting empty credentials displayed both required-field errors. No Playwright/browser test suite is configured, and browser login with a live account was not attempted.
-- API health returned `{"status":"ok"}` after restart.
+Start Production Frontend Web App (Terminal 2):
+```powershell
+cd "D:\MSR AROMA\MSR-AROMA-PRIVATE-LIMITED\frontend"
+npm run start
+```
 
-## Data safety and fixes made during audit
-
-- The auth integration test previously dropped and recreated a fixed `msr_test_auth` database. It now creates a uniquely named database and never drops/reuses it. The passing run retained `msr_test_auth_1798445728719`; the product test retained `msr_test_products_1798445740007`.
-- Employee directory/profile UI previously exposed all mock employee records to sales employees and partner roles, and exposed salaries to most roles. The UI now limits sales employees to their own record, sales managers to direct reports, partner roles to no employee records, and salary visibility to executive roles. This is a presentation safeguard only; backend employee authorization is still required.
-- No destructive `DROP`, `TRUNCATE`, or `DELETE` statements were found in the reviewed Prisma migrations. No development/application database migration was applied.
-
-## Overall disposition
-
-Do not mark the ERP complete. Verified transaction APIs now support selected invoice, payment, ledger, return and inventory workflows, but browser acceptance has not been run and numerous screens remain prototypes. Highest-priority remaining work includes dealer UI/API integration, employee persistence and server-side assignment scopes, remaining inventory operations, real dashboard/reports/documents, and the full browser acceptance sequence.
+Then open `http://127.0.0.1:3000/login` (Backend health check: `http://127.0.0.1:4000/api/v1/health`).

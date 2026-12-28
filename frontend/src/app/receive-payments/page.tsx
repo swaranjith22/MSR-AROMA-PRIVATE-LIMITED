@@ -6,7 +6,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatPaiseStringINR } from '@/lib/money';
+import { downloadPaymentReceiptPdf } from '@/lib/erp-documents';
 import { ApiPayment, commerceApi } from '@/services/commerce-api';
+import { settingsApi } from '@/services/settings-api';
 import { useErpStore } from '@/store/use-erp-store';
 
 function statusLabel(status: ApiPayment['status']) {
@@ -26,6 +28,11 @@ function sumPaise(payments: ApiPayment[]) {
 
 export default function PaymentsPage() {
   const pushToast = useErpStore((state) => state.pushToast);
+  const permissions = useErpStore((state) => state.currentUser?.permissions ?? []);
+  const canApprove = permissions.includes('payments:APPROVE');
+  const canReject = permissions.includes('payments:REJECT');
+  const canReverse = permissions.includes('payments:CANCEL');
+
   const [page, setPage] = React.useState(1);
   const [result, setResult] = React.useState<{ data: ApiPayment[]; totalPages: number }>();
   const [loading, setLoading] = React.useState(true);
@@ -46,15 +53,19 @@ export default function PaymentsPage() {
 
   React.useEffect(() => { void load(); }, [load]);
 
-  async function decide(payment: ApiPayment, action: 'approve' | 'reject' | 'clear') {
-    const reason = action === 'reject' ? window.prompt('Reason for rejection')?.trim() : undefined;
-    if (action === 'reject' && !reason) return;
+  async function decide(payment: ApiPayment, action: 'approve' | 'reject' | 'clear' | 'bounce' | 'reverse') {
+    const needsReason = action === 'reject' || action === 'bounce' || action === 'reverse';
+    const reason = needsReason ? window.prompt(`Reason for ${action} (${payment.receiptNumber})`)?.trim() : undefined;
+    if (needsReason && !reason) return;
     setBusyId(payment.id);
+    setError('');
     try {
       if (action === 'approve') await commerceApi.approvePayment(payment.id);
       else if (action === 'clear') await commerceApi.clearCheque(payment.id);
+      else if (action === 'bounce') await commerceApi.bounceCheque(payment.id, reason!);
+      else if (action === 'reverse') await commerceApi.reversePayment(payment.id, reason!);
       else await commerceApi.rejectPayment(payment.id, reason!);
-      pushToast('Payment updated', `${payment.receiptNumber} was updated by the server.`, 'success');
+      pushToast('Payment updated', `${payment.receiptNumber} was updated in PostgreSQL.`, 'success');
       await load();
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : 'Payment action failed.';
@@ -75,8 +86,8 @@ export default function PaymentsPage() {
       <div className="flex justify-between">
         <div>
           <Badge variant="outline">FINANCE</Badge>
-          <h1 className="mt-2 text-2xl font-bold">Payment Collections</h1>
-          <p className="text-sm text-muted-foreground">Approved receipts reduce balances; pending receipts do not.</p>
+          <h1 className="mt-2 font-heading text-2xl font-bold">Payment Collections</h1>
+          <p className="text-sm text-muted-foreground">Approved receipts reduce balances; pending/bounced/reversed receipts do not.</p>
         </div>
         <Button asChild><Link href="/payments/new">New Payment</Link></Button>
       </div>
@@ -87,14 +98,14 @@ export default function PaymentsPage() {
           ['Cleared receipts', approved.length],
           ['Awaiting clearance', clearance.length],
         ].map(([label, value]) => (
-          <Card key={label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold">{value}</p></CardContent></Card>
+          <Card key={label}><CardContent className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-lg font-bold tabular-nums">{value}</p></CardContent></Card>
         ))}
       </div>
       <Card>
         <CardHeader><CardTitle className="text-base">Payment register</CardTitle></CardHeader>
         <CardContent className="space-y-3 overflow-x-auto">
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <table className="w-full min-w-[850px] text-xs">
+          <table className="w-full min-w-[960px] text-xs">
             <thead className="bg-muted/40"><tr>{['Receipt', 'Dealer', 'Date', 'Method', 'Reference', 'Amount', 'Status', 'Actions'].map((heading) => <th key={heading} className="px-3 py-2 text-left">{heading}</th>)}</tr></thead>
             <tbody>
               {loading ? (
@@ -107,17 +118,51 @@ export default function PaymentsPage() {
                   <td className="px-3 py-3">{payment.dealer.businessName}</td>
                   <td className="px-3 py-3">{new Date(payment.collectedAt).toLocaleDateString('en-IN')}</td>
                   <td className="px-3 py-3">{payment.method.replace('_', ' ')}</td>
-                  <td className="px-3 py-3">{payment.reference || '—'}</td>
-                  <td className="px-3 py-3 font-medium">{formatPaiseStringINR(payment.amountPaise)}</td>
-                  <td className="px-3 py-3"><Badge variant={payment.status === 'APPROVED' ? 'success' : payment.status === 'REJECTED' ? 'secondary' : 'warning'}>{statusLabel(payment.status)}</Badge></td>
                   <td className="px-3 py-3">
-                    {payment.status === 'PENDING_APPROVAL' && (
-                      <div className="flex gap-1">
-                        <Button size="sm" disabled={busyId === payment.id} onClick={() => void decide(payment, 'approve')}>Approve</Button>
-                        <Button size="sm" variant="outline" disabled={busyId === payment.id} onClick={() => void decide(payment, 'reject')}>Reject</Button>
-                      </div>
+                    {payment.reference || '—'}
+                    {(payment.rejectionReason || payment.bouncedReason || payment.reversalReason) && (
+                      <p className="text-[11px] text-destructive">
+                        {payment.rejectionReason || payment.bouncedReason || payment.reversalReason}
+                      </p>
                     )}
-                    {payment.status === 'AWAITING_CLEARANCE' && <Button size="sm" disabled={busyId === payment.id} onClick={() => void decide(payment, 'clear')}>Clear cheque</Button>}
+                  </td>
+                  <td className="px-3 py-3 font-medium tabular-nums">{formatPaiseStringINR(payment.amountPaise)}</td>
+                  <td className="px-3 py-3"><Badge variant={payment.status === 'APPROVED' ? 'success' : payment.status === 'BOUNCED' || payment.status === 'REVERSED' || payment.status === 'REJECTED' ? 'danger' : 'warning'}>{statusLabel(payment.status)}</Badge></td>
+                  <td className="px-3 py-3">
+                    <div className="flex flex-wrap gap-1">
+                      {payment.status === 'PENDING_APPROVAL' && (
+                        <>
+                          {canApprove && <Button size="sm" disabled={busyId === payment.id} onClick={() => void decide(payment, 'approve')}>Approve</Button>}
+                          {canReject && <Button size="sm" variant="outline" disabled={busyId === payment.id} onClick={() => void decide(payment, 'reject')}>Reject</Button>}
+                        </>
+                      )}
+                      {payment.status === 'AWAITING_CLEARANCE' && (
+                        <>
+                          {canApprove && <Button size="sm" disabled={busyId === payment.id} onClick={() => void decide(payment, 'clear')}>Clear cheque</Button>}
+                          {canReject && <Button size="sm" variant="outline" disabled={busyId === payment.id} onClick={() => void decide(payment, 'bounce')}>Mark bounced</Button>}
+                        </>
+                      )}
+                      {payment.status === 'APPROVED' && (
+                        <>
+                          {payment.method === 'CHEQUE' && canReject && (
+                            <Button size="sm" variant="outline" disabled={busyId === payment.id} onClick={() => void decide(payment, 'bounce')}>Bounce</Button>
+                          )}
+                          {canReverse && (
+                            <Button size="sm" variant="ghost" disabled={busyId === payment.id} onClick={() => void decide(payment, 'reverse')}>Reverse</Button>
+                          )}
+                        </>
+                      )}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={async () => {
+                          const profile = await settingsApi.profile().catch(() => undefined);
+                          await downloadPaymentReceiptPdf(payment, profile);
+                        }}
+                      >
+                        Receipt PDF
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}

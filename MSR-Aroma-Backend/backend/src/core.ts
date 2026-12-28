@@ -30,16 +30,14 @@ export function partyScope(user: {id:string, companyId:string, role:string}) {
 }
 export function credentials(body: unknown) {
   if (!body || typeof body !== 'object') return null
-  const { email, password, rememberMe, mfaCode } = body as Record<string,unknown>
+  const { email, password, rememberMe } = body as Record<string,unknown>
   if (typeof email !== 'string' || typeof password !== 'string' ||
       !email.trim() || email.length > 254 || !password || password.length > 256 ||
-      (rememberMe !== undefined && typeof rememberMe !== 'boolean') ||
-      (mfaCode !== undefined && typeof mfaCode !== 'string')) return null
+      (rememberMe !== undefined && typeof rememberMe !== 'boolean')) return null
   return {
     email: email.trim().toLowerCase(),
     password,
     rememberMe: rememberMe === true,
-    mfaCode: typeof mfaCode === 'string' ? mfaCode.trim() : undefined,
   }
 }
 

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { PrismaClient } from '@prisma/client'
 import { createRequire } from 'node:module'
-import { generateSync } from 'otplib'
 
 process.loadEnvFile('.env')
 const require = createRequire(import.meta.url)
@@ -38,7 +37,7 @@ try {
     ...(permission.action === 'VIEW' ? [{ userId: other.id, permissionId: permission.id, allowed: true }] : []),
   ]) })
   const runtime = new URL(ownerUrl.toString()); runtime.username = 'msr_app'; runtime.password = process.env.APP_DB_PASSWORD
-  server = spawn(process.execPath, ['dist/main.js'], { env: { ...process.env, NODE_ENV: 'test', ALLOW_LOCAL_DEV_MFA_OPTIONAL: 'true', DATABASE_URL: runtime.toString(), INTEGRATION_TEST_MODE: 'true', PORT: '4102' }, stdio: ['ignore', 'pipe', 'pipe'] })
+  server = spawn(process.execPath, ['dist/main.js'], { env: { ...process.env, NODE_ENV: 'test', DATABASE_URL: runtime.toString(), INTEGRATION_TEST_MODE: 'true', PORT: '4102' }, stdio: ['ignore', 'pipe', 'pipe'] })
   server.stdout.on('data', (v) => { serverLog += v }); server.stderr.on('data', (v) => { serverLog += v })
   const base = 'http://127.0.0.1:4102/api/v1'
   for (let i = 0; i < 80; i++) { try { if ((await fetch(`${base}/health`)).ok) break } catch {} await new Promise((r) => setTimeout(r, 125)) }
@@ -47,28 +46,9 @@ try {
     const text = await res.text(); assert.equal(res.status, status, `${path} ${text}`); return text ? JSON.parse(text) : null
   }
   const login = async (email) => (await request('/auth/login', 200, { method: 'POST', body: { email, password: 'Test-password-234!' } })).accessToken
-  const privilegedLogin = await request('/auth/login', 200, { method: 'POST', body: { email: privileged.email, password: 'Test-password-234!' } })
-  assert.equal(privilegedLogin.mfaRequired, true)
-  assert.equal(privilegedLogin.accessToken, undefined)
+  const privilegedToken = await login(privileged.email)
+  assert.ok(privilegedToken)
   await request('/auth/development-accounts', 404)
-  const firstSetup = await request('/auth/mfa/setup', 200, { method: 'POST', body: { challengeToken: privilegedLogin.challengeToken } })
-  const setup = await request('/auth/mfa/setup', 200, { method: 'POST', body: { challengeToken: privilegedLogin.challengeToken } })
-  assert.notEqual(setup.secret, firstSetup.secret)
-  for (const code of ['abc123', '12345', '1234567']) {
-    await request('/auth/mfa/enable', 400, { method: 'POST', body: { challengeToken: privilegedLogin.challengeToken, code } })
-  }
-  const currentCode = generateSync({ secret: setup.secret })
-  const previousCode = generateSync({ secret: setup.secret, epoch: Math.floor(Date.now() / 1000) - 30 })
-  const wrongCode = ['000000', '111111', '222222'].find((code) => code !== currentCode && code !== previousCode)
-  await request('/auth/mfa/enable', 401, { method: 'POST', body: { challengeToken: privilegedLogin.challengeToken, code: wrongCode } })
-  const enabled = await request('/auth/mfa/enable', 200, { method: 'POST', body: { challengeToken: privilegedLogin.challengeToken, code: currentCode } })
-  assert.ok(enabled.accessToken)
-  await db.mfaConfiguration.update({ where: { userId: privileged.id }, data: { lastVerifiedStep: null } })
-  const challenge = await request('/auth/login', 200, { method: 'POST', body: { email: privileged.email, password: 'Test-password-234!' } })
-  assert.equal(challenge.mfaRequired, true)
-  await request('/auth/mfa/verify', 400, { method: 'POST', body: { challengeToken: challenge.challengeToken, code: 'ABCDEF' } })
-  const verified = await request('/auth/mfa/verify', 200, { method: 'POST', body: { challengeToken: challenge.challengeToken, code: generateSync({ secret: setup.secret }) } })
-  assert.ok(verified.accessToken)
   await request('/auth/login', 401, { method: 'POST', body: { email: user.email, password: 'incorrect-password' } })
   const token = await login(user.email), otherToken = await login(other.email)
   const profile = await request('/auth/me', 200, { token })

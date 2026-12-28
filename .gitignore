@@ -25,3 +25,7 @@ pnpm-debug.log*
 
 # Codebase knowledge graph artifacts
 .codebase-memory/
+
+# Playwright artifacts
+test-results/
+playwright-report/

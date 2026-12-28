@@ -266,7 +266,7 @@ interface ErpStoreState {
     passwordAttempt: string,
     rememberMe?: boolean
   ) => Promise<
-    | { ok: true; redirectTo: string; mfaRequired?: boolean; setupRequired?: boolean; challengeToken?: string }
+    | { ok: true; redirectTo: string }
     | { ok: false; error: string }
   >;
   logout: () => Promise<void>;
@@ -467,15 +467,6 @@ export const useErpStore = create<ErpStoreState>((set, get) => ({
   loginWithCredentials: async (identifier, passwordAttempt, rememberMe = false) => {
     try {
       const result = await apiClient.login(identifier, passwordAttempt, rememberMe);
-      if (result.mfaRequired && result.challengeToken) {
-        return {
-          ok: true,
-          redirectTo: '',
-          mfaRequired: true,
-          setupRequired: result.setupRequired === true,
-          challengeToken: result.challengeToken,
-        };
-      }
       if (!result.accessToken) return { ok: false, error: 'The API did not return an authenticated session.' };
       const user = await apiClient.me();
       get().acceptApiUser(user);

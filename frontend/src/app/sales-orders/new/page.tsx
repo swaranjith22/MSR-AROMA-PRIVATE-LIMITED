@@ -2,44 +2,164 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { ArrowLeft } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { ArrowLeft, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { catalogApi, CatalogSku } from '@/services/catalog-api';
+import { ApiDealer, ApiWarehouse, commerceApi } from '@/services/commerce-api';
 import { useErpStore } from '@/store/use-erp-store';
-import { formatPaiseINR } from '@/lib/money';
 
 export default function NewSalesOrderPage() {
-  const dealers = useErpStore((s)=>s.dealers);
-  const skus = useErpStore((s)=>s.skus);
-  const products = useErpStore((s)=>s.products);
-  const addOrder = useErpStore((s)=>s.addSalesOrder);
-  const pushToast = useErpStore((s)=>s.pushToast);
-  const [dealerId,setDealerId]=React.useState(dealers[0]?.id ?? '');
-  const [skuId,setSkuId]=React.useState(skus[0]?.id ?? '');
-  const [quantity,setQuantity]=React.useState('100');
-  const [warehouse,setWarehouse]=React.useState('Hyderabad Central Depot');
-  const dealer=dealers.find((d)=>d.id===dealerId);
-  const sku=skus.find((s)=>s.id===skuId);
-  const rate=sku?.distributorPricePaise ?? 0;
-  const total=Math.max(0,Number(quantity)||0)*rate;
+  const router = useRouter();
+  const pushToast = useErpStore((s) => s.pushToast);
 
-  const save=(draft:boolean)=>{
-    if(!dealer||!sku){pushToast('Missing selection','Select a dealer and SKU.','warning');return;}
-    const qty=Math.max(1,Number(quantity)||1);
-    addOrder({
-      id:`ord-${Date.now()}`,orderNumber:`MSR-SO-2026-${String(Date.now()).slice(-4)}`,
-      dealerId:dealer.id,dealerName:dealer.businessName,employeeName:'Ramesh Kumar',warehouse,
-      orderDate:'2026-12-24',expectedDeliveryDate:'2026-12-28',
-      status:draft?'Draft':'Pending Approval',
-      lines:[{skuId:sku.id,skuCode:sku.code,productName:products.find((p)=>p.id===sku.productId)?.name ?? sku.code,packSize:sku.packSize,quantity:qty,fulfilledQuantity:0,unit:sku.unitOfSale,ratePaise:rate,taxablePaise:qty*rate}],
-      subtotalPaise:total,discountPaise:0,taxablePaise:total,gstPaise:Math.round(total*.05),totalPaise:total+Math.round(total*.05),
-      remarks:'Created in the sales order prototype.',
-    });
-    pushToast(draft?'Order draft saved':'Order submitted','The centralized mock order register was updated.','success');
+  const [dealers, setDealers] = React.useState<ApiDealer[]>([]);
+  const [warehouses, setWarehouses] = React.useState<ApiWarehouse[]>([]);
+  const [skus, setSkus] = React.useState<CatalogSku[]>([]);
+  const [dealerId, setDealerId] = React.useState('');
+  const [warehouseId, setWarehouseId] = React.useState('');
+  const [expectedDeliveryDate, setExpectedDeliveryDate] = React.useState('');
+  const [remarks, setRemarks] = React.useState('');
+  const [lines, setLines] = React.useState<Array<{ skuId: string; quantity: string; discountPercent: string }>>([
+    { skuId: '', quantity: '10', discountPercent: '0' },
+  ]);
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
+  const [error, setError] = React.useState('');
+
+  React.useEffect(() => {
+    let active = true;
+    Promise.all([commerceApi.dealers(), commerceApi.warehouses(), catalogApi.skus()])
+      .then(([dealerRows, whRows, skuRows]) => {
+        if (!active) return;
+        const activeWh = whRows.filter((w) => w.active);
+        const activeSkus = skuRows.filter((s) => s.active);
+        setDealers(dealerRows);
+        setWarehouses(activeWh);
+        setSkus(activeSkus);
+        setDealerId(dealerRows[0]?.id ?? '');
+        setWarehouseId(activeWh[0]?.id ?? '');
+        setLines([{ skuId: activeSkus[0]?.id ?? '', quantity: '10', discountPercent: '0' }]);
+      })
+      .catch((err) => { if (active) setError(err instanceof Error ? err.message : 'Unable to load master data.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const submitOrder = async (submitForApproval: boolean) => {
+    setError('');
+    if (!dealerId || !warehouseId || lines.some((l) => !l.skuId || Number(l.quantity) <= 0)) {
+      setError('Select dealer, warehouse, and valid SKU quantities.');
+      return;
+    }
+    setSaving(true);
+    try {
+      const created = await commerceApi.createSalesOrder({
+        dealerId,
+        warehouseId,
+        ...(expectedDeliveryDate ? { expectedDeliveryDate } : {}),
+        remarks: remarks.trim(),
+        submit: submitForApproval,
+        idempotencyKey: crypto.randomUUID(),
+        items: lines.map((l) => ({
+          skuId: l.skuId,
+          quantity: l.quantity,
+          discountBasisPoints: Math.round((Number(l.discountPercent) || 0) * 100),
+        })),
+      });
+      pushToast('Sales order created', `${created.orderNumber} (${created.status}) saved to PostgreSQL.`, 'success');
+      router.push(`/sales-orders/${created.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create sales order.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  return <div className="space-y-5"><Button size="sm" variant="ghost" asChild><Link href="/sales-orders"><ArrowLeft className="h-4 w-4"/>Sales Orders</Link></Button><h1 className="text-2xl font-bold">New Sales Order</h1><div className="grid gap-4 lg:grid-cols-3"><Card className="lg:col-span-2"><CardHeader><CardTitle className="text-base">Order details</CardTitle></CardHeader><CardContent className="grid gap-3 md:grid-cols-2"><div><Label>Dealer</Label><Select value={dealerId} onValueChange={setDealerId}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{dealers.map((d)=><SelectItem key={d.id} value={d.id}>{d.businessName}</SelectItem>)}</SelectContent></Select></div><div><Label>Warehouse</Label><Select value={warehouse} onValueChange={setWarehouse}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent><SelectItem value="Hyderabad Central Depot">Hyderabad Central Depot</SelectItem></SelectContent></Select></div><div><Label>Product / SKU</Label><Select value={skuId} onValueChange={setSkuId}><SelectTrigger><SelectValue/></SelectTrigger><SelectContent>{skus.map((s)=><SelectItem key={s.id} value={s.id}>{s.code} · {s.packSize}</SelectItem>)}</SelectContent></Select></div><div><Label>Quantity</Label><Input type="number" min="1" value={quantity} onChange={(e)=>setQuantity(e.target.value)}/></div></CardContent></Card><Card><CardHeader><CardTitle className="text-base">Order preview</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>Applicable dealer rate: <strong>{formatPaiseINR(rate)}</strong></p><p>Illustrative GST preview: <strong>{formatPaiseINR(Math.round(total*.05))}</strong></p><p>Estimated total: <strong>{formatPaiseINR(total+Math.round(total*.05))}</strong></p><p className="text-xs text-muted-foreground">Tax data is illustrative and requires CA verification.</p><div className="flex gap-2 pt-2"><Button variant="outline" onClick={()=>save(true)}>Save Draft</Button><Button onClick={()=>save(false)}>Submit for Approval</Button></div></CardContent></Card></div></div>;
+  const selectCls = 'h-10 w-full rounded-md border bg-background px-3 text-sm';
+
+  return (
+    <div className="space-y-5">
+      <Button size="sm" variant="ghost" asChild><Link href="/sales-orders"><ArrowLeft className="h-4 w-4" />Sales Orders</Link></Button>
+      <div>
+        <h1 className="font-heading text-2xl font-bold">New Sales Order</h1>
+        <p className="text-sm text-muted-foreground">Pricing and GST are resolved server-side from active Price Lists and CA-verified Tax Configurations.</p>
+      </div>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {loading ? (
+        <Card><CardContent className="p-6 text-sm text-muted-foreground">Loading dealers, warehouses & SKUs…</CardContent></Card>
+      ) : (
+        <Card>
+          <CardHeader><CardTitle className="text-base">Order Details & Lines</CardTitle></CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <div className="grid gap-3 md:grid-cols-3">
+              <div>
+                <Label>Dealer *</Label>
+                <select className={selectCls} value={dealerId} onChange={(e) => setDealerId(e.target.value)}>
+                  {dealers.map((d) => <option key={d.id} value={d.id}>{d.dealerCode} · {d.businessName}</option>)}
+                </select>
+              </div>
+              <div>
+                <Label>Warehouse *</Label>
+                <select className={selectCls} value={warehouseId} onChange={(e) => setWarehouseId(e.target.value)}>
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}
+                </select>
+              </div>
+              <div>
+                <Label>Expected Delivery</Label>
+                <Input type="date" value={expectedDeliveryDate} onChange={(e) => setExpectedDeliveryDate(e.target.value)} />
+              </div>
+            </div>
+
+            <div className="space-y-2 border-t pt-3">
+              <div className="flex items-center justify-between">
+                <Label>Order Lines</Label>
+                <Button size="sm" variant="outline" onClick={() => setLines((prev) => [...prev, { skuId: skus[0]?.id ?? '', quantity: '1', discountPercent: '0' }])}>
+                  <Plus className="h-3.5 w-3.5" />Add Line
+                </Button>
+              </div>
+              {lines.map((line, idx) => (
+                <div key={idx} className="grid gap-2 md:grid-cols-12 items-end">
+                  <div className="md:col-span-6">
+                    <Label className="text-xs">SKU</Label>
+                    <select className={selectCls} value={line.skuId} onChange={(e) => setLines((prev) => prev.map((r, i) => i === idx ? { ...r, skuId: e.target.value } : r))}>
+                      {skus.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.product.name} ({s.packSize})</option>)}
+                    </select>
+                  </div>
+                  <div className="md:col-span-3">
+                    <Label className="text-xs">Quantity</Label>
+                    <Input value={line.quantity} onChange={(e) => setLines((prev) => prev.map((r, i) => i === idx ? { ...r, quantity: e.target.value } : r))} />
+                  </div>
+                  <div className="md:col-span-2">
+                    <Label className="text-xs">Discount %</Label>
+                    <Input value={line.discountPercent} onChange={(e) => setLines((prev) => prev.map((r, i) => i === idx ? { ...r, discountPercent: e.target.value } : r))} />
+                  </div>
+                  <div className="md:col-span-1">
+                    {lines.length > 1 && (
+                      <Button size="icon" variant="ghost" onClick={() => setLines((prev) => prev.filter((_, i) => i !== idx))}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <Label>Remarks</Label>
+              <Input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Delivery instructions or PO reference" />
+            </div>
+
+            <div className="flex flex-wrap gap-2 border-t pt-3">
+              <Button variant="outline" disabled={saving} onClick={() => void submitOrder(false)}>Save as Draft</Button>
+              <Button disabled={saving} onClick={() => void submitOrder(true)}>{saving ? 'Submitting…' : 'Submit Order'}</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+    </div>
+  );
 }

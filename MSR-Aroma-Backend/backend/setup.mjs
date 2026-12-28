@@ -10,7 +10,6 @@ let configured = readFileSync(envPath, 'utf8')
 const missing = []
 for (const [name, value] of [
   ['JWT_SECRET', randomBytes(48).toString('hex')],
-  ['MFA_ENCRYPTION_KEY', randomBytes(48).toString('hex')],
   ['NODE_ENV', 'development'],
   ['EXPOSE_LOCAL_DEVELOPMENT_RESET_TOKENS', 'false'],
   ['PORT', '4000'],

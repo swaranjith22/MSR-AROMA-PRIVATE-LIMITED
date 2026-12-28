@@ -66,12 +66,57 @@ export class CatalogService {
     if (!await this.db.sKU.findFirst({ where: { id: input.skuId, companyId: actor.companyId } })) throw new NotFoundException('SKU not found.')
     if (input.customerId && !await this.db.party.findFirst({ where: { id: input.customerId, companyId: actor.companyId } })) throw new BadRequestException('Customer not found.')
     return this.db.$transaction(async (tx) => {
+      const prior = await tx.priceListItem.findFirst({
+        where: {
+          companyId: actor.companyId,
+          skuId: input.skuId,
+          minimumQuantity: input.minimumQuantity,
+          priceList: { companyId: actor.companyId, channel: input.channel, active: true, customerId: input.customerId ?? null },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { pricePaise: true },
+      })
       const list = await tx.priceList.create({ data: { companyId: actor.companyId, name: `Price ${randomUUID().slice(0, 8)}`, channel: input.channel, customerId: input.customerId, taxInclusive: input.taxInclusive, effectiveFrom: from, effectiveTo: to, createdById: actor.id, updatedById: actor.id } })
       const item = await tx.priceListItem.create({ data: { companyId: actor.companyId, priceListId: list.id, skuId: input.skuId, minimumQuantity: input.minimumQuantity, pricePaise: BigInt(input.pricePaise) } })
-      await tx.priceHistory.create({ data: { companyId: actor.companyId, priceListItemId: item.id, newPaise: item.pricePaise, reason: input.reason.trim(), changedById: actor.id } })
+      await tx.priceHistory.create({ data: { companyId: actor.companyId, priceListItemId: item.id, previousPaise: prior?.pricePaise ?? null, newPaise: item.pricePaise, reason: input.reason.trim(), changedById: actor.id } })
       await this.audit(tx, actor, 'PRICE_CREATED', item.id)
-      return { id: item.id, pricePaise: item.pricePaise.toString() }
+      return { id: item.id, pricePaise: item.pricePaise.toString(), previousPaise: prior?.pricePaise?.toString() ?? null }
     })
+  }
+  async priceHistory(actor: AuthenticatedUser, filter: { skuId?: string; productId?: string }) {
+    const rows = await this.db.priceHistory.findMany({
+      where: {
+        companyId: actor.companyId,
+        ...(filter.skuId || filter.productId ? {
+          priceListItem: {
+            ...(filter.skuId ? { skuId: filter.skuId } : {}),
+            ...(filter.productId ? { sku: { productId: filter.productId } } : {}),
+          },
+        } : {}),
+      },
+      include: {
+        actor: { select: { id: true, name: true, employeeId: true } },
+        priceListItem: {
+          include: {
+            sku: { select: { id: true, code: true, packSize: true, product: { select: { id: true, name: true, code: true } } } },
+            priceList: { select: { id: true, channel: true, taxInclusive: true, effectiveFrom: true, effectiveTo: true } },
+          },
+        },
+      },
+      orderBy: [{ changedAt: 'desc' }, { id: 'desc' }],
+      take: 250,
+    })
+    return rows.map((row) => ({
+      id: row.id,
+      previousPaise: row.previousPaise !== null ? row.previousPaise.toString() : null,
+      newPaise: row.newPaise.toString(),
+      reason: row.reason,
+      changedAt: row.changedAt,
+      changedBy: row.actor,
+      sku: row.priceListItem.sku,
+      priceList: row.priceListItem.priceList,
+      minimumQuantity: row.priceListItem.minimumQuantity.toString(),
+    }))
   }
   async resolve(actor: AuthenticatedUser, query: Record<string, string>) {
     if (!query.skuId || !Object.values(PriceChannel).includes(query.channel as PriceChannel) || !query.quantity || !/^\d{4}-\d{2}-\d{2}$/.test(query.date ?? '')) throw new BadRequestException('SKU, channel, quantity and date are required.')

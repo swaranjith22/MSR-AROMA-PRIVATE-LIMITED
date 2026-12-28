@@ -3,12 +3,11 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
 import { requireSecret } from '../../common/utils/config'
 
 export interface TokenClaims {
-  typ: 'access' | 'mfa' | 'mfa_setup'
+  typ: 'access'
   sub: string
   companyId: string
   sid?: string
   role: string
-  mfaVerified?: boolean
   iat: number
   exp: number
 }
@@ -38,8 +37,14 @@ export class TokenService {
     } catch {
       throw new UnauthorizedException('Invalid authentication token.')
     }
-    if (!claims.sub || !claims.companyId || !claims.exp || claims.exp <= Math.floor(Date.now() / 1000)) {
-      throw new UnauthorizedException('Authentication token expired.')
+    if (
+      claims.typ !== 'access' ||
+      !claims.sub ||
+      !claims.companyId ||
+      !claims.exp ||
+      claims.exp <= Math.floor(Date.now() / 1000)
+    ) {
+      throw new UnauthorizedException('Authentication token expired or invalid.')
     }
     return claims
   }

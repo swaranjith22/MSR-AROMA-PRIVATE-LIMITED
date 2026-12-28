@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { PrismaClient, PermissionAction } from '@prisma/client'
-import { generateSync } from 'otplib'
 
 process.loadEnvFile('.env')
 
@@ -152,30 +151,27 @@ try {
   const anonymous = new BrowserClient()
   await anonymous.expect('/auth/refresh', 401, { method: 'POST', auth: false, browser: false })
 
-  // All roles authenticate; privileged roles stop at mandatory MFA rather than receiving a session.
+  // All roles authenticate directly with password and receive an active session without MFA.
   for (const role of roles) {
     const client = new BrowserClient()
     const result = await client.login(`${role.toLowerCase()}@alpha.test`)
-    if (['SUPER_ADMIN', 'ADMIN', 'CA'].includes(role)) {
-      assert.equal(result.data.mfaRequired, true, `${role} must require MFA`)
-      assert.equal(result.data.setupRequired, true)
-      assert.equal(result.data.accessToken, undefined)
-      assert.equal(client.cookie, undefined)
-    } else {
-      assert.ok(result.data.accessToken, `${role} should receive an access token`)
-      assert.match(result.setCookie, /HttpOnly/i)
-      await client.expect('/auth/logout', 204, { method: 'POST', auth: false, browser: true })
-    }
+    assert.ok(result.data.accessToken, `${role} should receive an access token`)
+    assert.equal(result.data.mfaRequired, undefined, `${role} must not require MFA`)
+    assert.match(result.setCookie, /HttpOnly/i)
+    await client.expect('/auth/logout', 204, { method: 'POST', auth: false, browser: true })
   }
   await db.loginAttempt.deleteMany()
 
   const superAdmin = new BrowserClient()
-  const superLogin = await superAdmin.login('super_admin@alpha.test')
-  const setup = await superAdmin.expect('/auth/mfa/setup', 200, { method: 'POST', auth: false, body: { challengeToken: superLogin.data.challengeToken } })
-  const enabled = await superAdmin.expect('/auth/mfa/enable', 200, { method: 'POST', auth: false, body: { challengeToken: superLogin.data.challengeToken, code: String(generateSync({ secret: setup.data.secret })) } })
-  superAdmin.accessToken = enabled.data.accessToken
+  await superAdmin.login('super_admin@alpha.test')
+  assert.ok(superAdmin.accessToken)
   assert.ok(superAdmin.cookie)
   await superAdmin.expect('/auth/me', 200)
+  // Retired MFA routes and legacy non-access challenge tokens are permanently rejected.
+  await superAdmin.expect('/auth/mfa/setup', 404, { method: 'POST', auth: false, body: {} })
+  await superAdmin.expect('/auth/mfa/verify', 404, { method: 'POST', auth: false, body: {} })
+  await superAdmin.expect('/auth/mfa/enable', 404, { method: 'POST', auth: false, body: {} })
+  await superAdmin.expect('/auth/mfa/recovery', 404, { method: 'POST', auth: false, body: {} })
 
   // Refresh requires a trusted browser request, rotates, and rejects replay by revoking the session family.
   const retailer = new BrowserClient()
@@ -234,7 +230,7 @@ try {
 
   const audits = await superAdmin.expect('/audit-logs?limit=100', 200)
   const actions = new Set(audits.data.data.map((entry) => entry.action))
-  for (const action of ['MFA_ENABLED', 'SESSION_REFRESHED', 'PASSWORD_RESET', 'PASSWORD_CHANGED', 'USER_DEACTIVATED']) {
+  for (const action of ['LOGIN_SUCCEEDED', 'SESSION_CREATED', 'SESSION_REFRESHED', 'PASSWORD_RESET', 'PASSWORD_CHANGED', 'USER_DEACTIVATED']) {
     assert.ok(actions.has(action), `Missing audit event ${action}`)
   }
   console.log('Integration authentication and authorization checks passed')

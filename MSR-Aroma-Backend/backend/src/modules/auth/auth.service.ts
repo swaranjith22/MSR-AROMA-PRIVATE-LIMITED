@@ -1,38 +1,28 @@
 import {
   BadRequestException,
-  Injectable,
   HttpException,
   HttpStatus,
+  Injectable,
   UnauthorizedException,
 } from '@nestjs/common'
 import { PermissionAction, Prisma, Role, User } from '@prisma/client'
 import { Request } from 'express'
-import { generateSecret, generateURI, verify } from 'otplib'
-import {
-  createCipheriv,
-  createDecipheriv,
-  createHash,
-  randomBytes,
-  randomUUID,
-} from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { AuthenticatedUser } from '../../common/decorators/access.decorator'
-import { mayExposeDevelopmentResetTokens, requireSecret } from '../../common/utils/config'
+import { mayExposeDevelopmentResetTokens } from '../../common/utils/config'
 import { digest, hashPassword, loginIdentifierWhere, matches, randomToken } from '../../core'
 import { PrismaService } from '../../database/prisma.service'
 import {
   ChangePasswordDto,
   LoginDto,
-  MfaCodeDto,
   ResetPasswordDto,
 } from './auth.dto'
-import { TokenClaims, TokenService } from './token.service'
-import { localDevelopmentMfaOptional, localDevelopmentShortPasswordsAllowed } from './development-accounts'
+import { TokenService } from './token.service'
+import { localDevelopmentShortPasswordsAllowed } from './development-accounts'
 
-const PRIVILEGED_MFA_ROLES: Role[] = ['SUPER_ADMIN', 'ADMIN', 'CA']
 const MAX_FAILED_LOGINS = 5
 const LOCK_MINUTES = 15
 const ACCESS_TOKEN_SECONDS = 15 * 60
-const MFA_CHALLENGE_SECONDS = 5 * 60
 const SAFE_USER_SELECT = {
   id: true,
   companyId: true,
@@ -77,7 +67,7 @@ export interface AuthSessionResult {
 export class AuthService {
   constructor(private readonly db: PrismaService, private readonly tokens: TokenService) {}
 
-  async login(input: LoginDto, request: Request) {
+  async login(input: LoginDto, request: Request): Promise<AuthSessionResult> {
     const email = input.email.trim().toLowerCase()
     const ipAddress = this.ipAddress(request)
     const windowStart = new Date(Date.now() - 15 * 60 * 1000)
@@ -91,7 +81,6 @@ export class AuthService {
 
     const candidateUsers = await this.db.user.findMany({
       where: loginIdentifierWhere(input.email),
-      include: { mfaConfiguration: true },
       take: 2,
     })
     const user = candidateUsers.length === 1 ? candidateUsers[0] : null
@@ -135,26 +124,7 @@ export class AuthService {
       })
     })
 
-    if (localDevelopmentMfaOptional(user)) {
-      return this.createSession(user, request, input.rememberMe === true, false)
-    }
-    const requiresMfa = PRIVILEGED_MFA_ROLES.includes(user.role)
-    const mfaEnabled = Boolean(user.mfaConfiguration?.enabledAt)
-    if (requiresMfa && !mfaEnabled) {
-      return {
-        mfaRequired: true as const,
-        setupRequired: true,
-        challengeToken: this.challenge(user, 'mfa_setup'),
-      }
-    }
-    if (mfaEnabled) {
-      return {
-        mfaRequired: true as const,
-        setupRequired: false,
-        challengeToken: this.challenge(user, 'mfa'),
-      }
-    }
-    return this.createSession(user, request, input.rememberMe === true, false)
+    return this.createSession(user, request, input.rememberMe === true)
   }
 
   async authenticateAccessToken(token: string): Promise<AuthenticatedUser> {
@@ -171,8 +141,7 @@ export class AuthService {
       !session.user.active ||
       session.user.deactivatedAt ||
       (session.user.lockedUntil && session.user.lockedUntil > new Date()) ||
-      session.user.companyId !== claims.companyId ||
-      (PRIVILEGED_MFA_ROLES.includes(session.user.role) && !session.mfaVerified && !localDevelopmentMfaOptional(session.user))
+      session.user.companyId !== claims.companyId
     ) {
       throw new UnauthorizedException()
     }
@@ -181,7 +150,6 @@ export class AuthService {
       companyId: session.user.companyId,
       role: session.user.role,
       sessionId: session.digest,
-      mfaVerified: session.mfaVerified,
       email: session.user.email,
       name: session.user.name,
       mustChangePassword: session.user.mustChangePassword,
@@ -255,9 +223,6 @@ export class AuthService {
       throw new UnauthorizedException()
     }
     const user = stored.session.user
-    if (PRIVILEGED_MFA_ROLES.includes(user.role) && !stored.session.mfaVerified && !localDevelopmentMfaOptional(user)) {
-      throw new UnauthorizedException('MFA verification is required.')
-    }
 
     const nextToken = randomToken()
     const refreshDays = this.refreshDays(stored.session.rememberMe)
@@ -291,7 +256,7 @@ export class AuthService {
         request,
       })
     })
-    return this.sessionResponse(user, stored.sessionId, nextToken, refreshExpiresAt, stored.session.mfaVerified)
+    return this.sessionResponse(user, stored.sessionId, nextToken, refreshExpiresAt)
   }
 
   async logout(token: unknown, request: Request) {
@@ -392,7 +357,7 @@ export class AuthService {
         request,
       })
     })
-    return { message: 'Password changed. Sign in again and complete any required MFA verification.' }
+    return { message: 'Password changed. Sign in again.' }
   }
 
   async changePassword(user: AuthenticatedUser, input: ChangePasswordDto, request: Request) {
@@ -439,140 +404,6 @@ export class AuthService {
     return { minLength: short ? 6 : 12, requireComplexity: !short }
   }
 
-  async setupMfa(user: AuthenticatedUser | undefined, challengeToken?: string) {
-    const target = user ? await this.db.user.findFirst({
-      where: { id: user.id, companyId: user.companyId, active: true },
-    })     : await this.challengeUser(challengeToken, 'mfa_setup')
-    if (!target) throw new UnauthorizedException()
-    const existing = await this.db.mfaConfiguration.findUnique({ where: { userId: target.id } })
-    if (existing?.enabledAt) throw new BadRequestException('MFA is already enabled for this account.')
-    const secret = generateSecret()
-    if (existing) {
-      const updated = await this.db.mfaConfiguration.updateMany({
-        where: { id: existing.id, enabledAt: null },
-        data: { secretEncrypted: this.encrypt(secret), lastVerifiedStep: null },
-      })
-      if (updated.count !== 1) throw new BadRequestException('MFA is already enabled for this account.')
-    } else {
-      try {
-        await this.db.mfaConfiguration.create({ data: { userId: target.id, secretEncrypted: this.encrypt(secret) } })
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-          throw new BadRequestException('MFA setup changed. Please try again.')
-        }
-        throw error
-      }
-    }
-    return {
-      secret,
-      provisioningUri: generateURI({
-        issuer: 'MSR AROMA PRIVATE LIMITED',
-        label: target.email,
-        secret,
-      }),
-    }
-  }
-
-  async verifyMfa(user: AuthenticatedUser | undefined, input: MfaCodeDto, request: Request) {
-    if (!user) return this.completeMfaChallenge(input.challengeToken, input.code, request)
-    const config = await this.db.mfaConfiguration.findUnique({ where: { userId: user.id } })
-    if (!config?.enabledAt || !(await this.assertMfaCode(user.id, input.code, request))) {
-      throw new UnauthorizedException('Invalid MFA code.')
-    }
-    return { verified: true }
-  }
-
-  async enableMfa(user: AuthenticatedUser | undefined, input: MfaCodeDto, request: Request) {
-    const target = user
-      ? await this.db.user.findFirst({ where: { id: user.id, companyId: user.companyId, active: true } })
-      : await this.challengeUser(input.challengeToken, 'mfa_setup')
-    if (!target) throw new UnauthorizedException()
-    const config = await this.db.mfaConfiguration.findUnique({ where: { userId: target.id } })
-    if (!config || config.enabledAt || !(await this.assertMfaCode(target.id, input.code, request))) {
-      throw new UnauthorizedException('Invalid MFA code.')
-    }
-    const recoveryCodes = Array.from({ length: 10 }, () => randomToken(8).toUpperCase())
-    await this.db.$transaction(async (tx) => {
-      await tx.mfaConfiguration.update({
-        where: { id: config.id },
-        data: { enabledAt: new Date() },
-      })
-      await tx.mfaRecoveryCode.createMany({
-        data: recoveryCodes.map((code) => ({ userId: target.id, digest: digest(code) })),
-      })
-      await this.writeAudit(tx, {
-        companyId: target.companyId,
-        actorId: target.id,
-        action: 'MFA_ENABLED',
-        module: 'auth',
-        entityType: 'User',
-        entityId: target.id,
-        request,
-      })
-    })
-    if (user) return { enabled: true, recoveryCodes }
-    const updated = await this.db.user.findUniqueOrThrow({
-      where: { id: target.id },
-      select: SAFE_USER_SELECT,
-    })
-    const result = await this.createSession(updated, request, false, true)
-    return { ...result, response: { ...result.response, recoveryCodes } }
-  }
-
-  async disableMfa(user: AuthenticatedUser, code: string, request: Request) {
-    if (PRIVILEGED_MFA_ROLES.includes(user.role as Role)) {
-      throw new BadRequestException('MFA cannot be disabled for this privileged role.')
-    }
-    const config = await this.db.mfaConfiguration.findUnique({ where: { userId: user.id } })
-    if (!config?.enabledAt || !(await this.assertMfaCode(user.id, code, request))) {
-      throw new UnauthorizedException('Invalid MFA code.')
-    }
-    await this.db.$transaction(async (tx) => {
-      await tx.mfaRecoveryCode.deleteMany({ where: { userId: user.id } })
-      await tx.mfaConfiguration.delete({ where: { id: config.id } })
-      await this.writeAudit(tx, {
-        companyId: user.companyId,
-        actorId: user.id,
-        action: 'MFA_DISABLED',
-        module: 'auth',
-        entityType: 'User',
-        entityId: user.id,
-        request,
-      })
-    })
-    return { enabled: false }
-  }
-
-  async recoverMfa(input: { challengeToken: string; recoveryCode: string }, request: Request) {
-    const user = await this.challengeUser(input.challengeToken, 'mfa')
-    const codeDigest = digest(input.recoveryCode.trim().toUpperCase())
-    const code = await this.db.mfaRecoveryCode.findFirst({
-      where: { userId: user.id, digest: codeDigest, usedAt: null },
-    })
-    if (!code) {
-      await this.recordMfaFailure(user.id, request)
-      throw new UnauthorizedException('Invalid or already used recovery code.')
-    }
-    await this.db.$transaction(async (tx) => {
-      const consumed = await tx.mfaRecoveryCode.updateMany({
-        where: { id: code.id, usedAt: null },
-        data: { usedAt: new Date() },
-      })
-      if (consumed.count !== 1) throw new UnauthorizedException('Recovery code has already been used.')
-      await this.writeAudit(tx, {
-        companyId: user.companyId,
-        actorId: user.id,
-        action: 'MFA_RECOVERY_USED',
-        module: 'auth',
-        entityType: 'User',
-        entityId: user.id,
-        request,
-      })
-    })
-    const safeUser = await this.db.user.findUniqueOrThrow({ where: { id: user.id }, select: SAFE_USER_SELECT })
-    return this.createSession(safeUser, request, false, true)
-  }
-
   async sessions(user: AuthenticatedUser) {
     return this.db.session.findMany({
       where: { userId: user.id, revokedAt: null, expiresAt: { gt: new Date() } },
@@ -582,7 +413,6 @@ export class AuthService {
         expiresAt: true,
         userAgent: true,
         ipAddress: true,
-        mfaVerified: true,
       },
       orderBy: { createdAt: 'desc' },
     }).then((rows) => rows.map((row) => ({
@@ -591,7 +421,6 @@ export class AuthService {
       expiresAt: row.expiresAt,
       userAgent: row.userAgent,
       ipAddress: row.ipAddress,
-      mfaVerified: row.mfaVerified,
       current: row.digest === user.sessionId,
     })))
   }
@@ -615,16 +444,6 @@ export class AuthService {
       })
     })
     return { revoked: true }
-  }
-
-  private async completeMfaChallenge(challengeToken: string | undefined, code: string, request: Request) {
-    const user = await this.challengeUser(challengeToken, 'mfa')
-    const config = await this.db.mfaConfiguration.findUnique({ where: { userId: user.id } })
-    if (!config?.enabledAt || !(await this.assertMfaCode(user.id, code, request))) {
-      throw new UnauthorizedException('Invalid MFA code.')
-    }
-    const safeUser = await this.db.user.findUniqueOrThrow({ where: { id: user.id }, select: SAFE_USER_SELECT })
-    return this.createSession(safeUser, request, false, true)
   }
 
   private async recordFailedLogin(user: User | null, email: string, ipAddress: string | undefined, request: Request) {
@@ -662,7 +481,6 @@ export class AuthService {
     user: SafeUser,
     request: Request,
     rememberMe: boolean,
-    mfaVerified: boolean,
   ): Promise<AuthSessionResult> {
     const sessionId = randomUUID()
     const refreshToken = randomToken()
@@ -675,24 +493,12 @@ export class AuthService {
           expiresAt: refreshExpiresAt,
           userAgent: this.userAgent(request),
           ipAddress: this.ipAddress(request),
-          mfaVerified,
           rememberMe,
         },
       })
       await tx.refreshToken.create({
         data: { digest: digest(refreshToken), userId: user.id, sessionId, expiresAt: refreshExpiresAt },
       })
-      if (!mfaVerified && localDevelopmentMfaOptional(user)) {
-        await this.writeAudit(tx, {
-          companyId: user.companyId,
-          actorId: user.id,
-          action: 'MFA_SKIPPED_LOCAL_DEVELOPMENT',
-          module: 'auth',
-          entityType: 'Session',
-          entityId: sessionId,
-          request,
-        })
-      }
       await this.writeAudit(tx, {
         companyId: user.companyId,
         actorId: user.id,
@@ -712,7 +518,7 @@ export class AuthService {
         request,
       })
     })
-    return this.sessionResponse(user, sessionId, refreshToken, refreshExpiresAt, mfaVerified)
+    return this.sessionResponse(user, sessionId, refreshToken, refreshExpiresAt)
   }
 
   private sessionResponse(
@@ -720,7 +526,6 @@ export class AuthService {
     sessionId: string,
     refreshToken: string,
     refreshExpiresAt: Date,
-    mfaVerified: boolean,
   ): AuthSessionResult {
     return {
       session: { digest: sessionId, userId: user.id },
@@ -733,143 +538,12 @@ export class AuthService {
           companyId: user.companyId,
           sid: sessionId,
           role: user.role,
-          mfaVerified,
         }, ACCESS_TOKEN_SECONDS),
         tokenType: 'Bearer',
         expiresIn: ACCESS_TOKEN_SECONDS,
         user,
       },
     }
-  }
-
-  private challenge(user: User, typ: 'mfa' | 'mfa_setup') {
-    return this.tokens.sign({
-      typ,
-      sub: user.id,
-      companyId: user.companyId,
-      role: user.role,
-    }, MFA_CHALLENGE_SECONDS)
-  }
-
-  private challengeUser(token: string | undefined, expectedType: 'mfa' | 'mfa_setup') {
-    if (!token) throw new UnauthorizedException('MFA challenge is required.')
-    const claims = this.tokens.verify(token)
-    if (claims.typ !== expectedType) throw new UnauthorizedException('Invalid MFA challenge.')
-    return this.db.user.findFirst({
-      where: { id: claims.sub, companyId: claims.companyId, active: true, deactivatedAt: null },
-    }).then((user) => {
-      if (!user || user.role !== claims.role) throw new UnauthorizedException('MFA challenge is no longer valid.')
-      return user
-    })
-  }
-
-  private async assertMfaCode(userId: string, code: string, request: Request) {
-    const user = await this.db.user.findUnique({ where: { id: userId } })
-    const config = await this.db.mfaConfiguration.findUnique({ where: { userId } })
-    if (!user || !config) return false
-    const recentFailures = await this.db.loginAttempt.count({
-      where: {
-        email: user.email,
-        succeeded: false,
-        createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
-      },
-    })
-    if (recentFailures >= 20) throw new HttpException('Too many MFA attempts. Try again later.', HttpStatus.TOO_MANY_REQUESTS)
-
-    const secret = this.decrypt(config.secretEncrypted)
-    const currentStep = Math.floor(Date.now() / 30_000)
-    let acceptedStep: number | null = null
-    for (const step of [currentStep, currentStep - 1]) {
-      let result: Awaited<ReturnType<typeof verify>>
-      try {
-        result = await verify({ secret, token: code, epoch: step * 30, epochTolerance: 0 })
-      } catch {
-        throw new UnauthorizedException('Authenticator configuration is invalid. Restart MFA setup or contact an administrator.')
-      }
-      if (result.valid) {
-        acceptedStep = step
-        break
-      }
-    }
-    if (
-      acceptedStep === null ||
-      (config.lastVerifiedStep !== null && BigInt(acceptedStep) <= config.lastVerifiedStep)
-    ) {
-      await this.recordMfaFailure(userId, request)
-      return false
-    }
-    const recorded = await this.db.$transaction(async (tx) => {
-      const updated = await tx.mfaConfiguration.updateMany({
-        where: { id: config.id, lastVerifiedStep: config.lastVerifiedStep },
-        data: { lastVerifiedStep: BigInt(acceptedStep as number) },
-      })
-      if (updated.count !== 1) return false
-      await tx.loginAttempt.create({
-        data: { userId, email: user.email, ipAddress: this.ipAddress(request), succeeded: true },
-      })
-      await this.writeAudit(tx, {
-        companyId: user.companyId,
-        actorId: userId,
-        action: 'MFA_VERIFIED',
-        module: 'auth',
-        entityType: 'User',
-        entityId: userId,
-        request,
-      })
-      return true
-    })
-    if (!recorded) await this.recordMfaFailure(userId, request)
-    return recorded
-  }
-
-  private async recordMfaFailure(userId: string, request: Request) {
-    const user = await this.db.user.findUnique({ where: { id: userId } })
-    if (!user) return
-    await this.db.$transaction(async (tx) => {
-      await tx.loginAttempt.create({
-        data: { userId, email: user.email, ipAddress: this.ipAddress(request), succeeded: false },
-      })
-      const updated = await tx.user.update({
-        where: { id: userId },
-        data: { failedLoginAttempts: { increment: 1 } },
-        select: { failedLoginAttempts: true },
-      })
-      if (updated.failedLoginAttempts >= MAX_FAILED_LOGINS) {
-        await tx.user.update({
-          where: { id: userId },
-          data: { lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60 * 1000) },
-        })
-      }
-      await this.writeAudit(tx, {
-        companyId: user.companyId,
-        actorId: userId,
-        action: 'MFA_FAILED',
-        module: 'auth',
-        entityType: 'User',
-        entityId: userId,
-        request,
-      })
-    })
-  }
-
-  private encrypt(value: string) {
-    const key = createHash('sha256').update(requireSecret('MFA_ENCRYPTION_KEY')).digest()
-    const iv = randomBytes(12)
-    const cipher = createCipheriv('aes-256-gcm', key, iv)
-    const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
-    return `${iv.toString('base64url')}.${cipher.getAuthTag().toString('base64url')}.${encrypted.toString('base64url')}`
-  }
-
-  private decrypt(value: string) {
-    const [ivValue, tagValue, encryptedValue] = value.split('.')
-    if (!ivValue || !tagValue || !encryptedValue) throw new UnauthorizedException('MFA configuration is invalid.')
-    const key = createHash('sha256').update(requireSecret('MFA_ENCRYPTION_KEY')).digest()
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(ivValue, 'base64url'))
-    decipher.setAuthTag(Buffer.from(tagValue, 'base64url'))
-    return Buffer.concat([
-      decipher.update(Buffer.from(encryptedValue, 'base64url')),
-      decipher.final(),
-    ]).toString('utf8')
   }
 
   private async revokeEverySession(userId: string, request: Request, action: string) {
@@ -912,7 +586,7 @@ export class AuthService {
         companyId: input.companyId,
         actorId: input.actorId,
         action: input.action,
-        module: input.module,
+        module: 'auth',
         entityType: input.entityType,
         entityId: input.entityId,
         oldValues: input.oldValues as object | undefined,

@@ -18,7 +18,6 @@ export interface AuthenticatedUser {
   companyId: string
   role: string
   sessionId: string
-  mfaVerified: boolean
   email: string
   name: string
   mustChangePassword: boolean

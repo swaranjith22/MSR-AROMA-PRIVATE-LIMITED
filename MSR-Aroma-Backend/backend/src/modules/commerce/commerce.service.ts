@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common'
 import {
   ApprovalStatus,
+  CreditNoteStatus,
   InvoiceStatus,
   LedgerEntryKind,
   PaymentMethod,
@@ -25,10 +26,23 @@ import {
   CreatePaymentDto,
   CreateSalesReturnDto,
   CreateWarehouseDto,
+  InvoiceQueryDto,
   OpeningStockDto,
   PaginationDto,
+  PaymentQueryDto,
+  ReturnQueryDto,
+  UpdateApprovalPolicyDto,
   UpdateCompanySettingsDto,
 } from './commerce.dto'
+
+const DEFAULT_APPROVAL_POLICIES = [
+  { category: 'BILL_APPROVAL', policyLabel: 'Sales Invoice Approval', description: 'Require authorization before posting sales invoices to stock & ledger', required: true, thresholdPaise: 0n, approverRole: 'ADMIN', multiStage: false },
+  { category: 'DISCOUNT_APPROVAL', policyLabel: 'Discount & Rate Override Approval', description: 'Extra approval stage when line discount exceeds company threshold', required: true, thresholdPaise: 0n, approverRole: 'SALES_MANAGER', multiStage: true },
+  { category: 'PAYMENT_APPROVAL', policyLabel: 'Customer Payment Receipt Approval', description: 'Hold customer collections in pending until verified', required: true, thresholdPaise: 0n, approverRole: 'ACCOUNTANT', multiStage: false },
+  { category: 'RETURN_APPROVAL', policyLabel: 'Sales Return & Credit Note Approval', description: 'Require review before issuing credit notes and restocking returns', required: true, thresholdPaise: 0n, approverRole: 'ADMIN', multiStage: false },
+  { category: 'ORDER_APPROVAL', policyLabel: 'Sales Order Confirmation', description: 'Confirm sales orders prior to invoice conversion', required: true, thresholdPaise: 0n, approverRole: 'SALES_MANAGER', multiStage: false },
+  { category: 'STOCK_ADJUSTMENT', policyLabel: 'Inventory Adjustment Control', description: 'Audit physical stock variances and damage/expiry moves', required: true, thresholdPaise: 0n, approverRole: 'STOCK_MANAGER', multiStage: false },
+]
 
 const HALF_UP = Prisma.Decimal.ROUND_HALF_UP
 
@@ -44,36 +58,146 @@ export class CommerceService {
     })
   }
 
+  async publicProfile(actor: AuthenticatedUser) {
+    const s = await this.settings(actor)
+    return {
+      companyId: s.companyId,
+      companyName: s.companyName,
+      tradeName: s.tradeName,
+      tagline: s.tagline,
+      logoUrl: s.logoUrl,
+      gstin: s.gstin,
+      pan: s.pan,
+      address: s.address,
+      city: s.city,
+      state: s.state,
+      pincode: s.pincode,
+      phone: s.phone,
+      email: s.email,
+      financialYear: s.financialYear,
+      invoicePrefix: s.invoicePrefix,
+      receiptPrefix: s.receiptPrefix,
+      creditNotePrefix: s.creditNotePrefix,
+      documentFooter: s.documentFooter,
+      bankName: s.bankName,
+      bankAccountName: s.bankAccountName,
+      bankAccountNumber: s.bankAccountNumber,
+      bankIfsc: s.bankIfsc,
+      bankBranch: s.bankBranch,
+      defaultPaymentTermsDays: s.defaultPaymentTermsDays,
+      defaultGstRateBasisPoints: s.defaultGstRateBasisPoints,
+    }
+  }
+
   async updateSettings(actor: AuthenticatedUser, input: UpdateCompanySettingsDto, request: Request) {
     if (input.defaultWarehouseId && !await this.db.warehouse.findFirst({
       where: { id: input.defaultWarehouseId, companyId: actor.companyId, active: true },
       select: { id: true },
     })) throw new BadRequestException('Default warehouse is inactive or outside your company.')
 
+    const patch: Prisma.CompanySettingsUpdateInput = {
+      ...(input.defaultGstRateBasisPoints !== undefined ? { defaultGstRateBasisPoints: input.defaultGstRateBasisPoints } : {}),
+      ...(input.maxDiscountBasisPoints !== undefined ? { maxDiscountBasisPoints: input.maxDiscountBasisPoints } : {}),
+      ...(input.defaultWarehouseId !== undefined ? { defaultWarehouseId: input.defaultWarehouseId } : {}),
+      ...(input.companyName !== undefined ? { companyName: input.companyName.trim() } : {}),
+      ...(input.tradeName !== undefined ? { tradeName: input.tradeName.trim() } : {}),
+      ...(input.tagline !== undefined ? { tagline: input.tagline.trim() } : {}),
+      ...(input.logoUrl !== undefined ? { logoUrl: input.logoUrl.trim() } : {}),
+      ...(input.gstin !== undefined ? { gstin: input.gstin.trim().toUpperCase() } : {}),
+      ...(input.pan !== undefined ? { pan: input.pan.trim().toUpperCase() } : {}),
+      ...(input.address !== undefined ? { address: input.address.trim() } : {}),
+      ...(input.city !== undefined ? { city: input.city.trim() } : {}),
+      ...(input.state !== undefined ? { state: input.state.trim() } : {}),
+      ...(input.pincode !== undefined ? { pincode: input.pincode.trim() } : {}),
+      ...(input.phone !== undefined ? { phone: input.phone.trim() } : {}),
+      ...(input.email !== undefined ? { email: input.email.trim() } : {}),
+      ...(input.financialYear !== undefined ? { financialYear: input.financialYear.trim() } : {}),
+      ...(input.invoicePrefix !== undefined ? { invoicePrefix: input.invoicePrefix.trim() || 'INV-' } : {}),
+      ...(input.nextInvoiceSequence !== undefined ? { nextInvoiceSequence: input.nextInvoiceSequence } : {}),
+      ...(input.receiptPrefix !== undefined ? { receiptPrefix: input.receiptPrefix.trim() || 'RCT-' } : {}),
+      ...(input.nextReceiptSequence !== undefined ? { nextReceiptSequence: input.nextReceiptSequence } : {}),
+      ...(input.creditNotePrefix !== undefined ? { creditNotePrefix: input.creditNotePrefix.trim() || 'CN-' } : {}),
+      ...(input.documentFooter !== undefined ? { documentFooter: input.documentFooter.trim() } : {}),
+      ...(input.bankName !== undefined ? { bankName: input.bankName.trim() } : {}),
+      ...(input.bankAccountName !== undefined ? { bankAccountName: input.bankAccountName.trim() } : {}),
+      ...(input.bankAccountNumber !== undefined ? { bankAccountNumber: input.bankAccountNumber.trim() } : {}),
+      ...(input.bankIfsc !== undefined ? { bankIfsc: input.bankIfsc.trim().toUpperCase() } : {}),
+      ...(input.bankBranch !== undefined ? { bankBranch: input.bankBranch.trim() } : {}),
+      ...(input.defaultPaymentTermsDays !== undefined ? { defaultPaymentTermsDays: input.defaultPaymentTermsDays } : {}),
+      updatedById: actor.id,
+      version: { increment: 1 },
+    }
+
     return this.db.$transaction(async (tx) => {
       const result = await tx.companySettings.upsert({
         where: { companyId: actor.companyId },
         create: {
           companyId: actor.companyId,
-          defaultGstRateBasisPoints: input.defaultGstRateBasisPoints,
-          maxDiscountBasisPoints: input.maxDiscountBasisPoints,
+          defaultGstRateBasisPoints: input.defaultGstRateBasisPoints ?? 0,
+          maxDiscountBasisPoints: input.maxDiscountBasisPoints ?? 0,
           defaultWarehouseId: input.defaultWarehouseId ?? null,
           updatedById: actor.id,
         },
-        update: {
-          defaultGstRateBasisPoints: input.defaultGstRateBasisPoints,
-          maxDiscountBasisPoints: input.maxDiscountBasisPoints,
-          defaultWarehouseId: input.defaultWarehouseId ?? null,
-          updatedById: actor.id,
-          version: { increment: 1 },
-        },
+        update: patch,
       })
       await this.audit(tx, actor, request, 'COMPANY_SETTINGS_UPDATED', result.id, {
         defaultGstRateBasisPoints: result.defaultGstRateBasisPoints,
         maxDiscountBasisPoints: result.maxDiscountBasisPoints,
-        defaultWarehouseId: result.defaultWarehouseId,
+        financialYear: result.financialYear,
       })
       return result
+    })
+  }
+
+  async approvalPolicies(actor: AuthenticatedUser) {
+    const existing = await this.db.approvalPolicy.findMany({
+      where: { companyId: actor.companyId },
+      orderBy: { category: 'asc' },
+    })
+    if (existing.length > 0) {
+      return existing.map((p) => ({ ...p, thresholdPaise: p.thresholdPaise.toString() }))
+    }
+    await this.db.approvalPolicy.createMany({
+      data: DEFAULT_APPROVAL_POLICIES.map((p) => ({ companyId: actor.companyId, ...p })),
+      skipDuplicates: true,
+    })
+    const created = await this.db.approvalPolicy.findMany({
+      where: { companyId: actor.companyId },
+      orderBy: { category: 'asc' },
+    })
+    return created.map((p) => ({ ...p, thresholdPaise: p.thresholdPaise.toString() }))
+  }
+
+  async updateApprovalPolicy(
+    actor: AuthenticatedUser,
+    category: string,
+    input: UpdateApprovalPolicyDto,
+    request: Request,
+  ) {
+    await this.approvalPolicies(actor)
+    return this.db.$transaction(async (tx) => {
+      const changed = await tx.approvalPolicy.updateMany({
+        where: { companyId: actor.companyId, category, version: input.version },
+        data: {
+          ...(input.required !== undefined ? { required: input.required } : {}),
+          ...(input.thresholdPaise !== undefined ? { thresholdPaise: BigInt(input.thresholdPaise) } : {}),
+          ...(input.approverRole !== undefined ? { approverRole: input.approverRole.trim() } : {}),
+          ...(input.multiStage !== undefined ? { multiStage: input.multiStage } : {}),
+          updatedById: actor.id,
+          version: { increment: 1 },
+          updatedAt: new Date(),
+        },
+      })
+      if (!changed.count) throw new ConflictException('Policy not found or version changed.')
+      const updated = await tx.approvalPolicy.findFirstOrThrow({
+        where: { companyId: actor.companyId, category },
+      })
+      await this.audit(tx, actor, request, 'APPROVAL_POLICY_UPDATED', updated.id, {
+        category,
+        required: updated.required,
+        thresholdPaise: updated.thresholdPaise.toString(),
+      })
+      return { ...updated, thresholdPaise: updated.thresholdPaise.toString() }
     })
   }
 
@@ -93,6 +217,9 @@ export class CommerceService {
             companyId: actor.companyId,
             code: input.code.trim().toUpperCase(),
             name: input.name.trim(),
+            address: input.address?.trim() ?? '',
+            city: input.city?.trim() ?? '',
+            state: input.state?.trim() ?? '',
           },
         })
         await this.audit(tx, actor, request, 'WAREHOUSE_CREATED', warehouse.id, { code: warehouse.code })
@@ -108,13 +235,20 @@ export class CommerceService {
     const balances = await this.db.stockBalance.findMany({
       where: { companyId: actor.companyId },
       include: {
-        sku: { select: { id: true, code: true, product: { select: { name: true } } } },
-        warehouse: { select: { id: true, code: true, name: true } },
+        sku: { select: { id: true, code: true, reorderLevel: true, minimumStock: true, product: { select: { name: true } } } },
+        warehouse: { select: { id: true, code: true, name: true, active: true } },
       },
       orderBy: [{ warehouse: { name: 'asc' } }, { sku: { code: 'asc' } }, { batchNo: 'asc' }],
       take: 2000,
     })
-    return balances.map((balance) => ({ ...balance, quantity: balance.quantity.toString() }))
+    return balances.map((balance) => ({
+      ...balance,
+      quantity: balance.quantity.toString(),
+      quarantinedQuantity: balance.quarantinedQuantity.toString(),
+      damagedQuantity: balance.damagedQuantity.toString(),
+      expiredQuantity: balance.expiredQuantity.toString(),
+      reorderLevel: balance.reorderLevel.toString(),
+    }))
   }
 
   async stockMovements(actor: AuthenticatedUser, query: PaginationDto) {
@@ -172,12 +306,16 @@ export class CommerceService {
             skuId: input.skuId,
             warehouseId: input.warehouseId,
             batchNo,
+            manufacturingDate: input.manufacturingDate ? new Date(input.manufacturingDate) : null,
             expiryDate: input.expiryDate ? new Date(input.expiryDate) : null,
+            ...(input.reorderLevel ? { reorderLevel: new Prisma.Decimal(input.reorderLevel) } : {}),
             quantity,
           },
           update: {
             quantity: { increment: quantity },
+            manufacturingDate: input.manufacturingDate ? new Date(input.manufacturingDate) : undefined,
             expiryDate: input.expiryDate ? new Date(input.expiryDate) : undefined,
+            ...(input.reorderLevel ? { reorderLevel: new Prisma.Decimal(input.reorderLevel) } : {}),
             version: { increment: 1 },
             updatedAt: new Date(),
           },
@@ -368,12 +506,19 @@ export class CommerceService {
           })
         }
 
+        const dueDate = input.dueDate
+          ? new Date(input.dueDate)
+          : dealer.paymentTermsDays > 0
+            ? new Date(now.getTime() + dealer.paymentTermsDays * 86400000)
+            : null
+
         const invoice = await tx.invoice.create({
           data: {
             companyId: actor.companyId,
             invoiceNumber,
             dealerId: dealer.id,
             warehouseId,
+            dueDate,
             status: needsDiscountApproval ? InvoiceStatus.PENDING_DISCOUNT_APPROVAL : InvoiceStatus.PENDING_APPROVAL,
             taxablePaise: subtotal,
             discountPaise: discountTotal,
@@ -418,19 +563,28 @@ export class CommerceService {
     }
   }
 
-  async invoices(actor: AuthenticatedUser, query: PaginationDto) {
+  async invoices(actor: AuthenticatedUser, query: InvoiceQueryDto) {
     const dealerIds = await this.accessibleDealerIds(this.db, actor)
     const where: Prisma.InvoiceWhereInput = {
       companyId: actor.companyId,
       ...(dealerIds ? { dealerId: { in: dealerIds } } : {}),
+      ...(query.dealerId ? { dealerId: query.dealerId } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.search?.trim() ? {
+        OR: [
+          { invoiceNumber: { contains: query.search.trim(), mode: 'insensitive' } },
+          { dealer: { businessName: { contains: query.search.trim(), mode: 'insensitive' } } },
+        ],
+      } : {}),
     }
     const [total, data] = await this.db.$transaction([
       this.db.invoice.count({ where }),
       this.db.invoice.findMany({
         where,
         include: {
-          dealer: { select: { id: true, dealerCode: true, businessName: true } },
+          dealer: { select: { id: true, dealerCode: true, businessName: true, paymentTermsDays: true } },
           items: { orderBy: { lineNumber: 'asc' } },
+          allocations: { where: { payment: { status: PaymentStatus.APPROVED } }, select: { amountPaise: true } },
         },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: (query.page - 1) * query.limit,
@@ -455,8 +609,9 @@ export class CommerceService {
         ...(dealerIds ? { dealerId: { in: dealerIds } } : {}),
       },
       include: {
-        dealer: { select: { id: true, dealerCode: true, businessName: true } },
+        dealer: { select: { id: true, dealerCode: true, businessName: true, paymentTermsDays: true } },
         items: { orderBy: { lineNumber: 'asc' } },
+        allocations: { where: { payment: { status: PaymentStatus.APPROVED } }, select: { amountPaise: true } },
       },
     })
     if (!invoice) throw new NotFoundException('Invoice not found.')
@@ -495,19 +650,27 @@ export class CommerceService {
     return this.db.$transaction(async (tx) => {
       const invoice = await tx.invoice.findFirst({
         where: { id, companyId: actor.companyId, status: InvoiceStatus.PENDING_APPROVAL },
-        include: { items: { orderBy: { lineNumber: 'asc' } } },
+        include: {
+          dealer: { select: { paymentTermsDays: true } },
+          items: { orderBy: { lineNumber: 'asc' } },
+        },
       })
       if (!invoice) throw new NotFoundException('Invoice is not awaiting approval.')
       if (invoice.createdById === actor.id) throw new ForbiddenException('You cannot approve your own invoice.')
       await this.assertDealerAccess(tx, actor, invoice.dealerId)
       if (!invoice.warehouseId) throw new BadRequestException('Invoice has no warehouse.')
       const now = new Date()
+      const computedDueDate = invoice.dueDate
+        ?? (invoice.dealer.paymentTermsDays > 0
+          ? new Date(now.getTime() + invoice.dealer.paymentTermsDays * 86400000)
+          : new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())))
       const changed = await tx.invoice.updateMany({
         where: { id, companyId: actor.companyId, status: InvoiceStatus.PENDING_APPROVAL },
         data: {
           status: InvoiceStatus.APPROVED,
           approvedById: actor.id,
           approvedAt: now,
+          dueDate: computedDueDate,
           version: { increment: 1 },
           updatedAt: now,
         },
@@ -638,11 +801,19 @@ export class CommerceService {
     }
   }
 
-  async payments(actor: AuthenticatedUser, query: PaginationDto) {
+  async payments(actor: AuthenticatedUser, query: PaymentQueryDto) {
     const dealerIds = await this.accessibleDealerIds(this.db, actor)
     const where: Prisma.PaymentWhereInput = {
       companyId: actor.companyId,
       ...(dealerIds ? { dealerId: { in: dealerIds } } : {}),
+      ...(query.dealerId ? { dealerId: query.dealerId } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.search?.trim() ? {
+        OR: [
+          { receiptNumber: { contains: query.search.trim(), mode: 'insensitive' } },
+          { dealer: { businessName: { contains: query.search.trim(), mode: 'insensitive' } } },
+        ],
+      } : {}),
     }
     const [total, data] = await this.db.$transaction([
       this.db.payment.count({ where }),
@@ -837,11 +1008,19 @@ export class CommerceService {
     }
   }
 
-  async returns(actor: AuthenticatedUser, query: PaginationDto) {
+  async returns(actor: AuthenticatedUser, query: ReturnQueryDto) {
     const dealerIds = await this.accessibleDealerIds(this.db, actor)
     const where: Prisma.SalesReturnWhereInput = {
       companyId: actor.companyId,
       ...(dealerIds ? { dealerId: { in: dealerIds } } : {}),
+      ...(query.dealerId ? { dealerId: query.dealerId } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.search?.trim() ? {
+        OR: [
+          { creditNoteNumber: { contains: query.search.trim(), mode: 'insensitive' } },
+          { dealer: { businessName: { contains: query.search.trim(), mode: 'insensitive' } } },
+        ],
+      } : {}),
     }
     const [total, data] = await this.db.$transaction([
       this.db.salesReturn.count({ where }),
@@ -944,6 +1123,21 @@ export class CommerceService {
           createdById: actor.id,
         },
       })
+      await tx.creditNote.upsert({
+        where: { companyId_salesReturnId: { companyId: actor.companyId, salesReturnId: entry.id } },
+        create: {
+          companyId: actor.companyId,
+          creditNoteNumber: entry.creditNoteNumber,
+          dealerId: entry.dealerId,
+          invoiceId: entry.invoiceId,
+          salesReturnId: entry.id,
+          status: CreditNoteStatus.ISSUED,
+          amountPaise: entry.totalPaise,
+          reason: entry.reason,
+          issuedById: actor.id,
+        },
+        update: {},
+      })
       await this.decideApproval(tx, actor, 'SALES_RETURN', id, 'RETURN')
       await this.audit(tx, actor, request, 'SALES_RETURN_APPROVED', id, { totalPaise: entry.totalPaise.toString() })
       return { id, creditNoteNumber: entry.creditNoteNumber, status: ReturnStatus.APPROVED, totalPaise: entry.totalPaise.toString() }
@@ -952,30 +1146,73 @@ export class CommerceService {
 
   async outstanding(actor: AuthenticatedUser) {
     const dealerIds = await this.accessibleDealerIds(this.db, actor)
-    const [parties, entries] = await Promise.all([
+    const todayStart = new Date()
+    todayStart.setUTCHours(0, 0, 0, 0)
+    const [parties, entries, openInvoices] = await Promise.all([
       this.db.party.findMany({
         where: { companyId: actor.companyId, ...(dealerIds ? { id: { in: dealerIds } } : {}) },
-        select: { id: true, dealerCode: true, businessName: true, assignedTo: true },
+        select: { id: true, dealerCode: true, businessName: true, assignedTo: true, creditLimitPaise: true },
         orderBy: { businessName: 'asc' },
       }),
       this.db.customerLedgerEntry.findMany({
         where: { companyId: actor.companyId, ...(dealerIds ? { dealerId: { in: dealerIds } } : {}) },
         select: { dealerId: true, debitPaise: true, creditPaise: true },
       }),
+      this.db.invoice.findMany({
+        where: {
+          companyId: actor.companyId,
+          status: InvoiceStatus.APPROVED,
+          ...(dealerIds ? { dealerId: { in: dealerIds } } : {}),
+        },
+        select: {
+          id: true,
+          dealerId: true,
+          dueDate: true,
+          approvedAt: true,
+          totalPaise: true,
+          allocations: { where: { payment: { status: PaymentStatus.APPROVED } }, select: { amountPaise: true } },
+        },
+      }),
     ])
     const balances = new Map<string, bigint>()
     for (const entry of entries) {
       balances.set(entry.dealerId, (balances.get(entry.dealerId) ?? 0n) + entry.debitPaise - entry.creditPaise)
     }
-    return parties.map((party) => ({
-      ...party,
-      outstandingPaise: (balances.get(party.id) ?? 0n).toString(),
-    }))
+    const agingByDealer = new Map<string, { current: bigint; d30: bigint; d60: bigint; d90: bigint; d90p: bigint }>()
+    for (const inv of openInvoices) {
+      const paid = inv.allocations.reduce((s, a) => s + a.amountPaise, 0n)
+      const unpaid = inv.totalPaise > paid ? inv.totalPaise - paid : 0n
+      if (unpaid <= 0n) continue
+      const bucket = agingByDealer.get(inv.dealerId) ?? { current: 0n, d30: 0n, d60: 0n, d90: 0n, d90p: 0n }
+      const due = inv.dueDate ?? inv.approvedAt ?? todayStart
+      const daysPast = Math.floor((todayStart.getTime() - due.getTime()) / 86400000)
+      if (daysPast <= 0) bucket.current += unpaid
+      else if (daysPast <= 30) bucket.d30 += unpaid
+      else if (daysPast <= 60) bucket.d60 += unpaid
+      else if (daysPast <= 90) bucket.d90 += unpaid
+      else bucket.d90p += unpaid
+      agingByDealer.set(inv.dealerId, bucket)
+    }
+    return parties.map((party) => {
+      const b = agingByDealer.get(party.id) ?? { current: 0n, d30: 0n, d60: 0n, d90: 0n, d90p: 0n }
+      const overdue = b.d30 + b.d60 + b.d90 + b.d90p
+      return {
+        ...party,
+        creditLimitPaise: party.creditLimitPaise.toString(),
+        outstandingPaise: (balances.get(party.id) ?? 0n).toString(),
+        currentPaise: b.current.toString(),
+        bucket1To30Paise: b.d30.toString(),
+        bucket31To60Paise: b.d60.toString(),
+        bucket61To90Paise: b.d90.toString(),
+        bucket90PlusPaise: b.d90p.toString(),
+        overduePaise: overdue.toString(),
+      }
+    })
   }
 
   async ledger(actor: AuthenticatedUser, dealerId: string) {
     const dealer = await this.db.party.findFirst({
-      where: { id: dealerId, companyId: actor.companyId, active: true },
+      where: { id: dealerId, companyId: actor.companyId },
       select: { id: true, dealerCode: true, businessName: true, assignedTo: true },
     })
     if (!dealer) throw new NotFoundException('Dealer not found.')
@@ -1138,13 +1375,25 @@ export class CommerceService {
     return quantity
   }
 
-  private invoiceJson<T extends { taxablePaise: bigint; discountPaise: bigint; gstPaise: bigint; totalPaise: bigint; items?: Array<{ unitPricePaise: bigint; discountPaise: bigint; taxablePaise: bigint; gstPaise: bigint; totalPaise: bigint }> }>(invoice: T) {
+  private invoiceJson<T extends {
+    taxablePaise: bigint
+    discountPaise: bigint
+    gstPaise: bigint
+    totalPaise: bigint
+    allocations?: Array<{ amountPaise: bigint }>
+    items?: Array<{ unitPricePaise: bigint; discountPaise: bigint; taxablePaise: bigint; gstPaise: bigint; totalPaise: bigint }>
+  }>(invoice: T) {
+    const paidPaise = (invoice.allocations ?? []).reduce((s, a) => s + a.amountPaise, 0n)
     return {
       ...invoice,
       taxablePaise: invoice.taxablePaise.toString(),
       discountPaise: invoice.discountPaise.toString(),
       gstPaise: invoice.gstPaise.toString(),
       totalPaise: invoice.totalPaise.toString(),
+      ...(invoice.allocations ? {
+        paidPaise: paidPaise.toString(),
+        allocations: invoice.allocations.map((a) => ({ amountPaise: a.amountPaise.toString() })),
+      } : {}),
       ...(invoice.items ? {
         items: invoice.items.map((item) => ({
           ...item,

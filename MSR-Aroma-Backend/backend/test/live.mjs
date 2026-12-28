@@ -4,7 +4,7 @@ const base = process.env.LIVE_API_URL ?? 'http://127.0.0.1:4000/api/v1'
 const origin = process.env.LIVE_FRONTEND_ORIGIN ?? 'http://127.0.0.1:3000'
 const email = process.env.LIVE_EMAIL
 const password = process.env.LIVE_PASSWORD
-if (!email || !password) throw new Error('Set LIVE_EMAIL and LIVE_PASSWORD for a non-MFA development account.')
+if (!email || !password) throw new Error('Set LIVE_EMAIL and LIVE_PASSWORD for an active development account.')
 
 let refreshCookie
 function captureCookie(response) {
@@ -35,7 +35,7 @@ await request('/health', 200)
 await request('/auth/me', 401)
 await request('/auth/refresh', 401, { method: 'POST' })
 const login = await request('/auth/login', 200, { method: 'POST', body: { email, password, rememberMe: false } })
-assert.ok(login.data.accessToken, 'Live account must complete login without a pending MFA challenge.')
+assert.ok(login.data.accessToken, 'Live account must receive an access token directly upon login.')
 assert.ok(refreshCookie, 'Login must set an HttpOnly refresh cookie.')
 assert.match(login.cookie, /HttpOnly/i)
 assert.match(login.cookie, /SameSite=Lax/i)

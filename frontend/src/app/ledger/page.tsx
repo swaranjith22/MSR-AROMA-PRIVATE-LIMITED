@@ -1,20 +1,31 @@
 'use client';
 
 import * as React from 'react';
-import { Printer } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { downloadAccountStatementPdf, downloadWorkbookXlsx } from '@/lib/erp-documents';
 import { formatPaiseStringINR } from '@/lib/money';
+
+function paiseToRupees(paise: string): number {
+  const n = Number(paise);
+  return Number.isFinite(n) ? Number((n / 100).toFixed(2)) : 0;
+}
 import { ApiCustomerLedger, ApiOutstanding, commerceApi } from '@/services/commerce-api';
+import { partiesApi } from '@/services/parties-api';
+import { settingsApi } from '@/services/settings-api';
+import { useErpStore } from '@/store/use-erp-store';
 
 export default function LedgerPage() {
+  const pushToast = useErpStore((s) => s.pushToast);
   const [dealers, setDealers] = React.useState<ApiOutstanding[]>([]);
   const [dealerId, setDealerId] = React.useState('');
   const [ledger, setLedger] = React.useState<ApiCustomerLedger>();
   const [loadingDealers, setLoadingDealers] = React.useState(true);
   const [loadingLedger, setLoadingLedger] = React.useState(false);
+  const [exporting, setExporting] = React.useState(false);
   const [error, setError] = React.useState('');
 
   React.useEffect(() => {
@@ -48,6 +59,45 @@ export default function LedgerPage() {
 
   const totalDebit = ledger?.entries.reduce((sum, entry) => sum + BigInt(entry.debitPaise), 0n).toString() ?? '0';
   const totalCredit = ledger?.entries.reduce((sum, entry) => sum + BigInt(entry.creditPaise), 0n).toString() ?? '0';
+  const selectedDealer = dealers.find((d) => d.id === dealerId);
+
+  async function handleDownloadStatementPdf() {
+    if (!ledger || !dealerId) return;
+    setExporting(true);
+    try {
+      const [party, profile] = await Promise.all([
+        partiesApi.get(dealerId),
+        settingsApi.profile().catch(() => undefined),
+      ]);
+      await downloadAccountStatementPdf(party, ledger, profile);
+    } catch (cause) {
+      pushToast('PDF export failed', cause instanceof Error ? cause.message : 'Could not build statement PDF.', 'warning');
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function handleExportExcel() {
+    if (!ledger || !selectedDealer) return;
+    downloadWorkbookXlsx(
+      'Account Ledger',
+      [
+        ['MSR AROMA PRIVATE LIMITED — Account Ledger'],
+        [`Dealer: ${selectedDealer.dealerCode} · ${selectedDealer.businessName}`],
+        [`Closing Balance (INR): ${paiseToRupees(ledger.closingBalancePaise)}`],
+      ],
+      ledger.entries.map((e) => ({
+        Date: new Date(e.createdAt).toLocaleDateString('en-IN'),
+        Type: e.kind.replaceAll('_', ' '),
+        Reference: `${e.sourceType} · ${e.sourceId.slice(0, 8)}`,
+        Description: e.description,
+        'Debit (INR)': paiseToRupees(e.debitPaise),
+        'Credit (INR)': paiseToRupees(e.creditPaise),
+        'Running Balance (INR)': paiseToRupees(e.runningBalancePaise),
+      })),
+      `${selectedDealer.dealerCode}-ledger.xlsx`
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -57,7 +107,17 @@ export default function LedgerPage() {
           <h1 className="mt-2 text-2xl font-bold">Account Ledger</h1>
           <p className="text-sm text-muted-foreground">Immutable customer ledger entries and server-calculated running balance.</p>
         </div>
-        <Button variant="outline" onClick={() => window.print()}><Printer className="h-4 w-4" />Print / PDF</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" disabled={!ledger || exporting} onClick={() => void handleDownloadStatementPdf()}>
+            <Download className="h-4 w-4" />{exporting ? 'Preparing PDF…' : 'Statement PDF'}
+          </Button>
+          <Button size="sm" variant="outline" disabled={!ledger} onClick={handleExportExcel}>
+            <FileSpreadsheet className="h-4 w-4" />Excel
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => window.print()}>
+            <Printer className="h-4 w-4" />Print
+          </Button>
+        </div>
       </div>
       <Card>
         <CardContent className="grid gap-4 p-4 md:grid-cols-3">

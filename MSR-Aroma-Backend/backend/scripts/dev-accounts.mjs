@@ -47,7 +47,7 @@ try {
       db.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } }),
     ])
     console.log(`One-time password for ${resetEmail}: ${temporaryPassword}`)
-    console.log('It is displayed only in this terminal. Sign in, complete MFA if required, and change it immediately.')
+    console.log('It is displayed only in this terminal. Sign in and change it immediately.')
   }
 } finally {
   await db.$disconnect()
